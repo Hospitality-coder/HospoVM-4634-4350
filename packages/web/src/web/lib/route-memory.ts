@@ -11,7 +11,7 @@ import { isStandalone } from "./push";
 
 const KEY = "otg_last_route";
 const WINDOW_MS = 15_000; // a rotation reload lands well inside this
-const SKIP = /^\/(login|change-password)\b/;
+const SKIP = /^\/(login|change-password|staff-privacy)\b/;
 
 const inAppShell = () => {
   try {

@@ -65,7 +65,7 @@ export async function computePerms(
 }
 
 export async function loadMe(u: { id: string; name: string; email: string }): Promise<Me | null> {
-  const [p] = await db.select().from(profiles).where(eq(profiles.userId, u.id));
+  const [p] = await db.select({ active: profiles.active, role: profiles.role, position: profiles.position, department: profiles.department, avatarColor: profiles.avatarColor, mustChangePassword: profiles.mustChangePassword }).from(profiles).where(eq(profiles.userId, u.id));
   if (!p || !p.active) return null;
   const role = p.role as Role;
   let venueIds: number[];

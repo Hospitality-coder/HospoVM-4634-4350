@@ -23,7 +23,7 @@ async function assertCertPerson(me: Me, userId: string) {
 
 /** Push to managers/admins who can verify certificates at the submitter's venues. */
 async function notifyVerifiers(submitter: Me, type: string) {
-  const people = await db.select().from(profiles).where(eq(profiles.active, true));
+  const people = await db.select({ userId: profiles.userId, role: profiles.role }).from(profiles).where(eq(profiles.active, true));
   const uv = await db.select().from(userVenues);
   const ids: string[] = [];
   for (const p of people) {

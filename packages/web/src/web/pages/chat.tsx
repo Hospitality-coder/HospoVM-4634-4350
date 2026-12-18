@@ -1,12 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Bell, BellOff, BellRing, MessageCircle, Pencil, Phone, Plus, Search, Send, Trash2, Users } from "lucide-react";
+import { ArrowLeft, Bell, BellOff, BellRing, MessageCircle, Pencil, Plus, Search, Send, Trash2, Users } from "lucide-react";
 import { useChatGroups, useMessages, useSendMessage, useSaveGroup, useDeleteGroup, useChatPeople, useSetGroupMute, useGroupMembers } from "@/queries/hub";
 import { NotificationsNudge } from "@/components/notifications";
 import { AttachButton, AttachmentTray, AttachmentView, VoiceRecorder, useAttachments } from "@/components/attachments";
-import { telHref } from "../../shared/phone";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { Avatar, Button, Card, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Spinner, Textarea } from "@/components/ui/kit";
+import { Avatar, Button, Card, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Spinner, Textarea } from "@/components/ui/kit";
 
 type Group = NonNullable<ReturnType<typeof useChatGroups>["data"]>["groups"][number];
 const COLORS = ["#D7261E", "#B8924A", "#2F6B57", "#160F3F", "#8C5A3C", "#5E6B7A"];
@@ -235,13 +234,6 @@ function MembersModal({ group, onClose }: { group: Group; onClose: () => void })
                   </div>
                   <div className="truncate text-[11.5px] text-mute">{p.position}</div>
                 </div>
-                {p.phone ? (
-                  <a href={telHref(p.phone)} className="inline-flex items-center gap-1.5 rounded-[9px] border border-line px-2.5 py-1.5 text-[12px] font-medium text-ink hover:border-ink/40">
-                    <Phone className="size-3.5" /> {p.phone}
-                  </a>
-                ) : (
-                  <Pill>No phone</Pill>
-                )}
               </div>
             ))}
           </div>

@@ -122,12 +122,12 @@ export const chat = {
     return { ok: true };
   }),
 
-  /** Who's in a group, their phone number, and whether their phone alerts are on. */
+  /** Who's in a group and whether their device alerts are on. */
   members: member.input(z.object({ groupId: z.number() })).handler(async ({ context, input }) => {
     need(context.me, "chat", "view");
     await assertMember(context.me, input.groupId);
     const rows = await db
-      .select({ id: user.id, name: user.name, position: profiles.position, phone: profiles.phone, avatarColor: profiles.avatarColor, muted: chatMembers.muted })
+      .select({ id: user.id, name: user.name, position: profiles.position, avatarColor: profiles.avatarColor, muted: chatMembers.muted })
       .from(chatMembers)
       .innerJoin(user, eq(user.id, chatMembers.userId))
       .innerJoin(profiles, eq(profiles.userId, chatMembers.userId))

@@ -11,7 +11,7 @@ import { attachmentInput, validate, setAttachments, loadAttachments, deleteAttac
 
 /** Active people who can see an announcement for this venue (null = whole group). */
 async function audienceFor(venueId: number | null, excludeId: string) {
-  const people = await db.select().from(profiles).where(eq(profiles.active, true));
+  const people = await db.select({ userId: profiles.userId, role: profiles.role }).from(profiles).where(eq(profiles.active, true));
   const uv = await db.select().from(userVenues);
   const ob = await db.select().from(onboardingAssignments);
   const out: string[] = [];
@@ -41,7 +41,7 @@ export const announcements = {
     const reads = await db.select().from(announcementReads);
     const uv = editor ? await db.select().from(userVenues) : [];
     const files = await loadAttachments("announcement", visible.map((r) => r.a.id));
-    const activeIds = editor ? new Set((await db.select().from(profiles).where(eq(profiles.active, true))).map((p) => p.userId)) : new Set<string>();
+    const activeIds = editor ? new Set((await db.select({ userId: profiles.userId }).from(profiles).where(eq(profiles.active, true))).map((p) => p.userId)) : new Set<string>();
     return {
       canEdit: editor,
       items: visible

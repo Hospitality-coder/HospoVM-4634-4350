@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import { ArrowRight, Lock } from "lucide-react";
@@ -87,6 +88,7 @@ export default function Login() {
           <p className="mt-8 flex items-center gap-2 text-[11.5px] text-mute">
             <Lock className="size-3.5" /> Forgotten your password? Ask your manager or admin to reset it.
           </p>
+          <Link href="/staff-privacy?from=login" className="mt-3 inline-block text-[12px] font-medium text-ink underline underline-offset-4">Staff Privacy Notice</Link>
         </motion.form>
       </div>
     </div>

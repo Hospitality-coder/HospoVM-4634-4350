@@ -1,7 +1,7 @@
 import { Link } from "wouter";
 import { journeyPosition, matchingJourneyStages } from "../../../shared/journey-position";
 import { useEffect, useMemo, useState } from "react";
-import { KeyRound, Plus, Search, ShieldCheck, UserCog, UserX, UserCheck, Route as RouteIcon, Copy, Eye, EyeOff, BellRing, Phone } from "lucide-react";
+import { KeyRound, Plus, Search, ShieldCheck, UserCog, UserX, UserCheck, Route as RouteIcon, Copy, Eye, EyeOff, BellRing } from "lucide-react";
 import { useUsers, useUser, useCreateUser, useUpdateUser, useSetPermissions, useResetPassword, useSetActive, useSettings } from "@/queries/admin";
 import { useChangeStaffStage, useJourneyOptions, useStageEditorOptions, useStageEditorStaff } from "@/queries/onboarding";
 import { useVenue } from "@/lib/venue";
@@ -10,7 +10,6 @@ import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { MODULES, DEFAULT_ROLE_LEVELS, SENSITIVE, type Level, type ModuleKey, type Role } from "../../../shared/modules";
 import { MIN_PASSWORD } from "../../../shared/passwords";
-import { isValidPhone } from "../../../shared/phone";
 import { Avatar, Button, Card, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Reveal, Select, Tabs } from "@/components/ui/kit";
 
 type U = NonNullable<ReturnType<typeof useUsers>["data"]>[number];
@@ -222,7 +221,6 @@ function AdminUsers() {
                   </div>
                   <div className="truncate text-[12px] text-mute">
                     {u.position}
-                    {u.phone ? <> · <Phone className="inline size-3" /> {u.phone}</> : ""}
                     {u.email ? ` · ${u.email}` : ""}
                   </div>
                 </div>
@@ -280,7 +278,6 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
     role: (u?.role ?? "staff") as Role,
     position: u?.position ?? "Team Member",
     department: u?.department ?? "FOH",
-    phone: u?.phone ?? "",
     hourlyRate: u?.hourlyRate ?? 30,
     employmentType: u?.employmentType ?? "Casual",
     startDate: u?.startDate ?? "",
@@ -295,12 +292,11 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
     setRequireChange(policy.requireChange);
     setSeeded(true);
   }, [policy, u, seeded]);
-  const phoneBad = f.phone.trim().length > 0 && !isValidPhone(f.phone);
   const [start] = matchingJourneyStages(journeys.data ?? [], f.venueIds[0] ?? null, journeyPosition(f.role, f.position));
   const availableStart = start?.steps ? start : null;
   const toggleVenue = (id: number) => set("venueIds", f.venueIds.includes(id) ? f.venueIds.filter((x) => x !== id) : [...f.venueIds, id]);
   const payload = {
-    name: f.name, role: f.role, position: f.position, department: f.department, phone: f.phone || null, hourlyRate: f.hourlyRate,
+    name: f.name, role: f.role, position: f.position, department: f.department, hourlyRate: f.hourlyRate,
     employmentType: f.employmentType, startDate: f.startDate || null, venueIds: f.role === "admin" ? venues.map((v) => v.id) : f.venueIds,
   };
   const pending = create.isPending || update.isPending;
@@ -329,7 +325,7 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={pending} disabled={f.name.trim().length < 3 || phoneBad || (!u && (f.password.length < MIN_PASSWORD || (f.role !== "admin" && includeJourney && !journeys.data))) || (f.role !== "admin" && !f.venueIds.length)} onClick={submit}>
+          <Button loading={pending} disabled={f.name.trim().length < 3 || (!u && (f.password.length < MIN_PASSWORD || (f.role !== "admin" && includeJourney && !journeys.data))) || (f.role !== "admin" && !f.venueIds.length)} onClick={submit}>
             {u ? "Save changes" : "Create account"}
           </Button>
         </>
@@ -368,9 +364,6 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
         </Field>
         <Field label="Hourly rate (AUD)"><Input type="number" min={0} step="0.01" value={f.hourlyRate} onChange={(e) => set("hourlyRate", Number(e.target.value))} /></Field>
         <Field label="Start date"><Input type="date" value={f.startDate} onChange={(e) => set("startDate", e.target.value)} /></Field>
-        <Field label="Mobile number" hint={phoneBad ? "That doesn't look like a phone number." : "Shown in their chat groups so the team can call them."}>
-          <Input type="tel" inputMode="tel" value={f.phone} onChange={(e) => set("phone", e.target.value)} placeholder="0412 345 678" />
-        </Field>
         {f.role !== "admin" && (
           <Field label={f.role === "manager" ? "Venues they manage" : "Venues they work at"} className="sm:col-span-2">
             <div className="flex flex-wrap gap-2">

@@ -1,21 +1,20 @@
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
-import { BellOff, BellRing, MessageCircle, Phone, Smartphone, Trash2, UserRound } from "lucide-react";
-import { useAccount, useRemoveDevice, useSetPhone } from "@/queries/account";
+import { BellOff, BellRing, MessageCircle, Smartphone, Trash2, UserRound } from "lucide-react";
+import { useAccount, useRemoveDevice } from "@/queries/account";
 import { useSetGroupMute } from "@/queries/hub";
 import { currentSubscription, pushSupport } from "@/lib/push";
 import { timeAgo } from "@/lib/format";
 import { NotificationsCard } from "@/components/notifications";
-import { Avatar, Button, Card, CardHeader, Empty, ErrorNote, Field, Input, Loading, PageHeader, Pill, Reveal, Toggle } from "@/components/ui/kit";
+import { Avatar, Button, Card, CardHeader, Empty, ErrorNote, Loading, PageHeader, Pill, Reveal, Toggle } from "@/components/ui/kit";
 import { useMe } from "@/lib/me";
-import { isValidPhone } from "../../shared/phone";
 
 export default function Account() {
   const q = useAccount();
   const me = useMe();
   return (
     <div>
-      <PageHeader eyebrow="You" title="My account" subtitle="Your phone number, the phones that get your alerts, and which chat groups can buzz you." />
+      <PageHeader eyebrow="You" title="My account" subtitle="Manage your privacy information, connected devices and chat alerts." />
       {q.isLoading && <Loading />}
       {q.error && <ErrorNote error={q.error} />}
       {q.data && (
@@ -37,7 +36,12 @@ export default function Account() {
               </Card>
             </Reveal>
             <Reveal i={1}>
-              <PhoneCard phone={q.data.phone} />
+              <Card>
+                <CardHeader eyebrow="Staff information" title="Privacy and acceptable use" />
+                <div className="px-5 pb-5">
+                  <Link href="/staff-privacy?from=account" className="text-[13px] font-medium text-ink underline underline-offset-4">Staff Privacy Notice</Link>
+                </div>
+              </Card>
             </Reveal>
           </div>
           <div className="space-y-5">
@@ -54,35 +58,6 @@ export default function Account() {
         </div>
       )}
     </div>
-  );
-}
-
-function PhoneCard({ phone }: { phone: string | null }) {
-  const save = useSetPhone();
-  const [v, setV] = useState(phone ?? "");
-  useEffect(() => setV(phone ?? ""), [phone]);
-  const dirty = v.trim() !== (phone ?? "");
-  const bad = v.trim().length > 0 && !isValidPhone(v);
-  return (
-    <Card>
-      <CardHeader eyebrow="Contact" title="Mobile number" />
-      <form
-        className="space-y-3 px-5 pb-5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!bad && dirty) save.mutate({ phone: v });
-        }}
-      >
-        <Field label="Phone" hint="Shown to people in your chat groups and to your managers so they can call you about shifts.">
-          <Input type="tel" inputMode="tel" autoComplete="tel" value={v} onChange={(e) => setV(e.target.value)} placeholder="0412 345 678" />
-        </Field>
-        {bad && <p className="text-[12px] text-cinnabar">That doesn't look like a phone number.</p>}
-        {!phone && !dirty && <Pill tone="amber"><Phone className="size-3" /> Add your number so your team can reach you</Pill>}
-        <div className="flex justify-end">
-          <Button type="submit" size="sm" loading={save.isPending} disabled={!dirty || bad}>Save number</Button>
-        </div>
-      </form>
-    </Card>
   );
 }
 

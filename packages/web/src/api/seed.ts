@@ -58,7 +58,6 @@ async function main() {
       userId: id, role, position, department, hourlyRate: rate || 45, employmentType: type,
       startDate: addDays(t, local === "newstarter" ? -3 : -60 - Math.floor(rnd() * 700)),
       primaryVenueId: vid(vlist[0]), avatarColor: COLORS[i % COLORS.length],
-      phone: `04${String(10000000 + Math.floor(rnd() * 89999999))}`,
     });
     await db.insert(s.userVenues).values(vlist.map((v) => ({ userId: id, venueId: vid(v) })));
   }

@@ -4,6 +4,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
+import { profileColumns } from "../lib/profile-columns";
 import {
   user, profiles, userVenues, milestones, staffMilestones, certifications, courseAssignments, courses,
   courseModules, moduleCompletions, onboardingAssignments, onboardingJourneys, onboardingSteps, onboardingProgress,
@@ -45,7 +46,7 @@ export const staff = {
     const uv = await db.select().from(userVenues).where(inArray(userVenues.venueId, venueIds.length ? venueIds : [-1]));
     const ids = [...new Set(uv.map((v) => v.userId))];
     if (!ids.length) return [];
-    const rows = await db.select().from(user).innerJoin(profiles, eq(profiles.userId, user.id)).where(inArray(user.id, ids));
+    const rows = await db.select({ user, profiles: profileColumns }).from(user).innerJoin(profiles, eq(profiles.userId, user.id)).where(inArray(user.id, ids));
     const ms = await db.select().from(milestones);
     const sm = await db.select().from(staffMilestones).where(inArray(staffMilestones.userId, ids));
     const certs = await db.select().from(certifications).where(inArray(certifications.userId, ids));
@@ -76,7 +77,7 @@ export const staff = {
     const me = context.me;
     const id = input.id === "me" ? me.id : input.id;
     await assertCanSee(me, id);
-    const [row] = await db.select().from(user).innerJoin(profiles, eq(profiles.userId, user.id)).where(eq(user.id, id));
+    const [row] = await db.select({ user, profiles: profileColumns }).from(user).innerJoin(profiles, eq(profiles.userId, user.id)).where(eq(user.id, id));
     if (!row) throw new ORPCError("NOT_FOUND");
     const p = row.profiles;
     const ms = (await db.select().from(milestones)).filter((m) => !m.department || m.department === p.department);
@@ -97,7 +98,7 @@ export const staff = {
     }
     return {
       id, name: row.user.name, email: publicEmail(row.user.email), role: p.role, position: p.position, department: p.department,
-      phone: p.phone, employmentType: p.employmentType, startDate: p.startDate, avatarColor: p.avatarColor,
+      employmentType: p.employmentType, startDate: p.startDate, avatarColor: p.avatarColor,
       hourlyRate: can(me, "wages", "view") ? p.hourlyRate : null,
       venueIds: uv.map((v) => v.venueId),
       isSelf: id === me.id,
@@ -137,11 +138,11 @@ export const staff = {
     }),
 
   updateProfile: member
-    .input(z.object({ id: z.string(), position: z.string(), department: z.string(), phone: z.string().nullish(), employmentType: z.string(), hourlyRate: z.number().nullish() }))
+    .input(z.object({ id: z.string(), position: z.string(), department: z.string(), employmentType: z.string(), hourlyRate: z.number().nullish() }))
     .handler(async ({ context, input }) => {
       need(context.me, "staff", "edit");
       await assertCanSee(context.me, input.id);
-      const set: Record<string, unknown> = { position: input.position, department: input.department, phone: input.phone ?? null, employmentType: input.employmentType };
+      const set: Record<string, unknown> = { position: input.position, department: input.department, employmentType: input.employmentType };
       if (input.hourlyRate != null && can(context.me, "wages", "edit")) set.hourlyRate = input.hourlyRate;
       await db.update(profiles).set(set).where(eq(profiles.userId, input.id));
       return { ok: true };

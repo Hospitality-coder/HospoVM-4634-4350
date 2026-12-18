@@ -156,7 +156,7 @@ export function NotifyModal({ doc, onClose }: { doc: { id: number; title: string
                         <span className="block truncate text-[13px] font-medium">{p.name}</span>
                         <span className="block truncate text-[11.5px] text-mute">{p.position} · {p.department}</span>
                       </span>
-                      {p.push ? <BellRing className="size-3.5 text-jade" aria-label="Notifications on" /> : <span className="text-[10.5px] text-mute/70">no phone</span>}
+                      {p.push ? <BellRing className="size-3.5 text-jade" aria-label="Notifications on" /> : <span className="text-[10.5px] text-mute/70">Alerts off</span>}
                     </button>
                   );
                 })}

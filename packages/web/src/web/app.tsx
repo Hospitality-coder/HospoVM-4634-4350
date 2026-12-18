@@ -14,6 +14,7 @@ import type { ModuleKey } from "../shared/modules";
 import { restoreRoute, useRememberRoute } from "./lib/route-memory";
 
 import Login from "./pages/login";
+import StaffPrivacy from "./pages/staff-privacy";
 import ChangePassword from "./pages/change-password";
 import Billing, { Paywall } from "./pages/billing";
 import Dashboard from "./pages/dashboard";
@@ -127,7 +128,10 @@ function Gate() {
 function App() {
   return (
     <Provider>
-      <Gate />
+      <Switch>
+        <Route path="/staff-privacy" component={StaffPrivacy} />
+        <Route component={Gate} />
+      </Switch>
       <Toaster />
       {/* Do not remove — off by default, activated by parent iframe via postMessage */}
       {import.meta.env.DEV && <AgentFeedback />}

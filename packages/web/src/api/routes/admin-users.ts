@@ -8,7 +8,7 @@ import {
 } from "../database/schema";
 import { getPasswordPolicy, setPasswords } from "../lib/passwords";
 import { MIN_PASSWORD } from "../../shared/passwords";
-import { isValidPhone, tidyPhone } from "../../shared/phone";
+import { profileColumns } from "../lib/profile-columns";
 import { auth } from "../auth";
 import { needAdmin, computePerms, can } from "../lib/permissions";
 import { MODULE_KEYS, type Role } from "../../shared/modules";
@@ -53,11 +53,6 @@ const profileFields = {
   role: roleZ,
   position: z.string().min(1),
   department: z.string().min(1),
-  phone: z
-    .string()
-    .nullish()
-    .transform((p) => (p ? tidyPhone(p) : null))
-    .refine((p) => !p || isValidPhone(p), "That doesn't look like a phone number — e.g. 0412 345 678."),
   hourlyRate: z.number().min(0).optional(),
   employmentType: z.string().optional(),
   startDate: z.string().nullish(),
@@ -84,7 +79,7 @@ async function assignStartingJourney(userId: string, input: { journeyId?: number
 export const adminUsers = {
   list: member.handler(async ({ context }) => {
     needAdmin(context.me);
-    const rows = await db.select().from(user).innerJoin(profiles, eq(profiles.userId, user.id));
+    const rows = await db.select({ user, profiles: profileColumns }).from(user).innerJoin(profiles, eq(profiles.userId, user.id));
     const uv = await db.select().from(userVenues);
     const ob = await db.select().from(onboardingAssignments);
     const journeys = await db.select().from(onboardingJourneys);
@@ -102,7 +97,7 @@ export const adminUsers = {
 
   get: member.input(z.object({ id: z.string() })).handler(async ({ context, input }) => {
     needAdmin(context.me);
-    const [row] = await db.select().from(user).innerJoin(profiles, eq(profiles.userId, user.id)).where(eq(user.id, input.id));
+    const [row] = await db.select({ user, profiles: profileColumns }).from(user).innerJoin(profiles, eq(profiles.userId, user.id)).where(eq(user.id, input.id));
     if (!row) throw new ORPCError("NOT_FOUND");
     const venuesRows = await db.select().from(userVenues).where(eq(userVenues.userId, input.id));
     const overrides = await db.select().from(permissions).where(eq(permissions.userId, input.id));
@@ -135,7 +130,7 @@ export const adminUsers = {
       try {
         await db.insert(profiles).values({
           userId: id, role: input.role, position: input.position, department: input.department,
-          phone: input.phone ?? null, hourlyRate: input.hourlyRate ?? 30, employmentType: input.employmentType ?? "Casual",
+          hourlyRate: input.hourlyRate ?? 30, employmentType: input.employmentType ?? "Casual",
           startDate: input.startDate ?? null, primaryVenueId: input.venueIds[0] ?? null,
           avatarColor: COLORS[Math.floor(Math.random() * COLORS.length)], mustChangePassword: requireChange,
         });
@@ -164,7 +159,7 @@ export const adminUsers = {
       await db
         .update(profiles)
         .set({
-          role: input.role, position: input.position, department: input.department, phone: input.phone ?? null,
+          role: input.role, position: input.position, department: input.department,
           ...(input.hourlyRate !== undefined ? { hourlyRate: input.hourlyRate } : {}),
           ...(input.employmentType ? { employmentType: input.employmentType } : {}),
           startDate: input.startDate ?? null, primaryVenueId: input.venueIds[0] ?? null,

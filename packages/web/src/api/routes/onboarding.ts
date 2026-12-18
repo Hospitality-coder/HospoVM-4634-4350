@@ -21,7 +21,7 @@ const staleStage = () => new ORPCError("CONFLICT", { message: "The current journ
 
 async function nextJourney(store: Store, userId: string, current?: Assignment) {
   if (current && current.status !== "approved") return null;
-  const [p] = await store.select().from(profiles).where(eq(profiles.userId, userId));
+  const [p] = await store.select({ active: profiles.active, primaryVenueId: profiles.primaryVenueId, role: profiles.role, position: profiles.position }).from(profiles).where(eq(profiles.userId, userId));
   if (!p?.active) return null;
   const [all, history] = await Promise.all([
     store.select().from(onboardingJourneys).where(eq(onboardingJourneys.active, true)),

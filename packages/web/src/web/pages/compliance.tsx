@@ -143,7 +143,7 @@ export default function Compliance() {
 }
 
 /** Photo / PDF picker used by both forms. */
-function CertFiles({ files, required }: { files: AttachmentsState; required?: boolean }) {
+function CertFiles({ files, type, required }: { files: AttachmentsState; type: string; required?: boolean }) {
   const done = files.items.filter((x) => x.status === "done");
   return (
     <div>
@@ -151,6 +151,11 @@ function CertFiles({ files, required }: { files: AttachmentsState; required?: bo
         Certificate file {required ? <span className="text-cinnabar">*</span> : <span className="font-normal text-mute">— optional</span>}
         <span className="font-normal text-mute"> · photo or PDF, up to 3</span>
       </p>
+      {/\bRSA\b|responsible service of alcohol/i.test(type) && (
+        <p className="mb-2 rounded-[10px] bg-paper-2 px-3 py-2.5 text-[12px] leading-relaxed text-ink/85">
+          Upload only the current RSA Certificate of Completion, not separate ID. Oriental Teahouse uses it to verify training and track when a refresher is due. We may provide it to authorised inspectors if required. <a href="/staff-privacy" target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-4">Staff Privacy Notice <span className="sr-only">(opens in a new tab)</span></a>
+        </p>
+      )}
       {done.length > 0 && <AttachmentView items={done} className="mb-2" maxImageHeight={260} />}
       <AttachmentTray state={files} className="mb-2" />
       {files.items.length === 0 && (
@@ -257,7 +262,7 @@ function CertModal({ cert, onClose }: { cert: Cert | null; onClose: () => void }
           </div>
           {cert && <History cert={cert} />}
         </div>
-        <CertFiles files={files} />
+        <CertFiles files={files} type={f.type} />
       </div>
     </Modal>
   );
@@ -297,7 +302,7 @@ function MyCertModal({ cert, onClose }: { cert: Cert | null; onClose: () => void
             <p className="rounded-[10px] bg-paper-2 px-3 py-2.5 text-[12.5px] text-mute">Your manager gets a notification and marks it verified once they've checked the file.</p>
           )}
         </div>
-        <CertFiles files={files} required />
+        <CertFiles files={files} type={f.type} required />
       </div>
     </Modal>
   );

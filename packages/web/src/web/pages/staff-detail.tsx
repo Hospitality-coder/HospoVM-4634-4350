@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "wouter";
 import { motion } from "motion/react";
-import { ArrowLeft, Check, Mail, Phone, Pencil, Route as RouteIcon } from "lucide-react";
+import { ArrowLeft, Check, Mail, Pencil, Route as RouteIcon } from "lucide-react";
 import { useStaffMember, useUpdateMilestone, useUpdateProfile } from "@/queries/staff";
 import { useVenue } from "@/lib/venue";
 import { useCan } from "@/lib/me";
@@ -47,7 +47,6 @@ export default function StaffDetail() {
                   {m.position} · {m.employmentType}
                 </span>
                 {m.email && <span className="flex items-center gap-1"><Mail className="size-3.5" /> {m.email}</span>}
-                {m.phone && <span className="flex items-center gap-1"><Phone className="size-3.5" /> {m.phone}</span>}
                 {m.hourlyRate != null && <span>{aud(m.hourlyRate, 2)}/h</span>}
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -240,7 +239,7 @@ function MilestoneModal({ userId, ms, onClose }: { userId: string; ms: MS; onClo
 function ProfileModal({ m, onClose }: { m: Member; onClose: () => void }) {
   const save = useUpdateProfile();
   const can = useCan();
-  const [f, setF] = useState({ position: m.position, department: m.department, phone: m.phone ?? "", employmentType: m.employmentType, hourlyRate: m.hourlyRate ?? 0 });
+  const [f, setF] = useState({ position: m.position, department: m.department, employmentType: m.employmentType, hourlyRate: m.hourlyRate ?? 0 });
   return (
     <Modal
       open
@@ -250,7 +249,7 @@ function ProfileModal({ m, onClose }: { m: Member; onClose: () => void }) {
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button loading={save.isPending} onClick={() => save.mutate({ id: m.id, ...f, phone: f.phone || null, hourlyRate: can("wages", "edit") ? f.hourlyRate : null }, { onSuccess: onClose })}>
+          <Button loading={save.isPending} onClick={() => save.mutate({ id: m.id, ...f, hourlyRate: can("wages", "edit") ? f.hourlyRate : null }, { onSuccess: onClose })}>
             Save
           </Button>
         </>
@@ -263,7 +262,6 @@ function ProfileModal({ m, onClose }: { m: Member; onClose: () => void }) {
             <option>FOH</option><option>Kitchen</option><option>Management</option>
           </Select>
         </Field>
-        <Field label="Phone"><Input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
         <Field label="Employment">
           <Select value={f.employmentType} onChange={(e) => setF({ ...f, employmentType: e.target.value })}>
             <option>Casual</option><option>Part-time</option><option>Full-time</option>
