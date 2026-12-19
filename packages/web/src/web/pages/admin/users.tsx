@@ -1,18 +1,22 @@
 import { Link } from "wouter";
 import { journeyPosition, matchingJourneyStages } from "../../../shared/journey-position";
 import { useEffect, useMemo, useState } from "react";
-import { KeyRound, Plus, Search, ShieldCheck, UserCog, UserX, UserCheck, Route as RouteIcon, Copy, Eye, EyeOff, BellRing } from "lucide-react";
+import { KeyRound, Plus, Search, ShieldCheck, UserCog, UserX, UserCheck, Route as RouteIcon, Copy, Eye, EyeOff, BellRing, Mail } from "lucide-react";
 import { useUsers, useUser, useCreateUser, useUpdateUser, useSetPermissions, useResetPassword, useSetActive, useSettings } from "@/queries/admin";
 import { useChangeStaffStage, useJourneyOptions, useStageEditorOptions, useStageEditorStaff } from "@/queries/onboarding";
 import { useVenue } from "@/lib/venue";
 import { useMe } from "@/lib/me";
+import { RunsheetAccessButton } from "@/components/event-runsheets";
 import { toast } from "@/lib/toast";
+import { emailDraftHref } from "@/lib/email-draft";
+import { dayLabel, todayISO } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { MODULES, DEFAULT_ROLE_LEVELS, SENSITIVE, type Level, type ModuleKey, type Role } from "../../../shared/modules";
 import { MIN_PASSWORD } from "../../../shared/passwords";
 import { Avatar, Button, Card, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Reveal, Select, Tabs } from "@/components/ui/kit";
 
 type U = NonNullable<ReturnType<typeof useUsers>["data"]>[number];
+type DeactivationDetails = Pick<U, "name" | "position" | "role"> & { venues: string; date: string };
 type UserSort = "role" | "name" | "longest" | "newest";
 const ROLE_ORDER = ["admin", "manager", "staff"];
 
@@ -67,7 +71,11 @@ function RequireChangeBox({ checked, onChange }: { checked: boolean; onChange: (
 }
 
 export default function UsersAccessPage() {
-  return useMe().role === "admin" ? <AdminUsers /> : <ManagerUsers />;
+  const me = useMe();
+  return me.role === "admin" ? <AdminUsers /> : <div>
+    <PageHeader eyebrow="People" title="Users & Access" subtitle={me.perms.onboarding === "edit" ? "Change the journey stage for staff at your venues." : "Manage who can view private runsheets at your venues."} actions={me.perms.events === "edit" && <RunsheetAccessButton />} />
+    {me.perms.onboarding === "edit" && <ManagerUsers />}
+  </div>;
 }
 
 function ManagerUsers() {
@@ -77,7 +85,6 @@ function ManagerUsers() {
   const list = (q.data ?? []).filter((u) => `${u.name} ${u.position}`.toLowerCase().includes(search.trim().toLowerCase()));
   return (
     <div>
-      <PageHeader eyebrow="People" title="Users & Access" subtitle="Change the journey stage for staff at your venues." />
       <div className="relative mb-4 w-full md:max-w-64">
         <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-mute" />
         <Input aria-label="Search staff" placeholder="Search staff" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
@@ -145,6 +152,7 @@ function JourneyStageEditor({ userId, pathChanged = false }: { userId: string; p
 
 function AdminUsers() {
   const q = useUsers();
+  const me = useMe();
   const { venues } = useVenue();
   const [search, setSearch] = useState("");
   const [role, setRole] = useState<"all" | Role>("all");
@@ -154,6 +162,15 @@ function AdminUsers() {
   const [edit, setEdit] = useState<U | "new" | null>(null);
   const [perms, setPerms] = useState<U | null>(null);
   const [reset, setReset] = useState<U | null>(null);
+  const [deactivation, setDeactivation] = useState<DeactivationDetails | null>(null);
+
+  const offerDeactivationEmail = (u: U) => setDeactivation({
+    name: u.name,
+    role: u.role,
+    position: u.position,
+    venues: u.venueIds.map((id) => venues.find((v) => v.id === id)?.name ?? `Venue #${id}`).join(", ") || "None assigned",
+    date: dayLabel(todayISO(), { day: "numeric", month: "long", year: "numeric" }),
+  });
 
   const list = useMemo(
     () =>
@@ -174,7 +191,7 @@ function AdminUsers() {
         eyebrow="Admin"
         title="Users & Access"
         subtitle="Create accounts, pick venues and fine-tune what each person can see. There's no public sign-up."
-        actions={<Button icon={<Plus className="size-4" />} onClick={() => setEdit("new")}>Create account</Button>}
+        actions={<>{me.perms.events === "edit" && <RunsheetAccessButton />}<Button icon={<Plus className="size-4" />} onClick={() => setEdit("new")}>Create account</Button></>}
       />
       <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <Tabs value={role} onChange={setRole} items={[{ value: "all", label: "Everyone" }, { value: "admin", label: "Admin" }, { value: "manager", label: "Managers" }, { value: "staff", label: "Staff" }]} />
@@ -239,7 +256,7 @@ function AdminUsers() {
                   <Button size="sm" variant="ghost" icon={<UserCog className="size-3.5" />} onClick={() => setEdit(u)}>Edit</Button>
                   {u.role !== "admin" && <Button size="sm" variant="ghost" icon={<ShieldCheck className="size-3.5" />} onClick={() => setPerms(u)}>Access</Button>}
                   <Button size="sm" variant="ghost" icon={<KeyRound className="size-3.5" />} onClick={() => setReset(u)} aria-label="Set password" title="Set password" />
-                  <ActiveToggle u={u} />
+                  <ActiveToggle u={u} onDeactivated={offerDeactivationEmail} />
                 </div>
               </div>
             </Reveal>
@@ -249,16 +266,52 @@ function AdminUsers() {
       {edit && <UserModal u={edit === "new" ? null : edit} onClose={() => setEdit(null)} />}
       {perms && <PermsModal u={perms} onClose={() => setPerms(null)} />}
       {reset && <ResetModal u={reset} onClose={() => setReset(null)} />}
+      {deactivation && <DeactivationEmail details={deactivation} onClose={() => setDeactivation(null)} />}
     </div>
   );
 }
 
-function ActiveToggle({ u }: { u: U }) {
+function ActiveToggle({ u, onDeactivated }: { u: U; onDeactivated: (u: U) => void }) {
   const me = useMe();
   const m = useSetActive();
   if (u.id === me.id) return null;
+  const toggle = async () => {
+    try {
+      await m.mutateAsync({ id: u.id, active: !u.active });
+      // The row may be removed by the list refresh, so the parent owns the follow-up.
+      if (u.active) onDeactivated(u);
+    } catch {
+      // The shared mutation already reports failures. Don't offer a draft on failure.
+    }
+  };
   return (
-    <Button size="sm" variant="ghost" loading={m.isPending} icon={u.active ? <UserX className="size-3.5" /> : <UserCheck className="size-3.5" />} onClick={() => m.mutate({ id: u.id, active: !u.active })} aria-label={u.active ? "Deactivate" : "Reactivate"} title={u.active ? "Deactivate" : "Reactivate"} />
+    <Button size="sm" variant="ghost" loading={m.isPending} icon={u.active ? <UserX className="size-3.5" /> : <UserCheck className="size-3.5" />} onClick={() => void toggle()} aria-label={u.active ? "Deactivate" : "Reactivate"} title={u.active ? "Deactivate" : "Reactivate"} />
+  );
+}
+
+function DeactivationEmail({ details, onClose }: { details: DeactivationDetails; onClose: () => void }) {
+  const rows = [
+    ["Staff member", details.name],
+    ["Role", details.role],
+    ...(details.position ? [["Position", details.position]] : []),
+    ["Venues", details.venues],
+    ["Account status", "Deactivated"],
+    ["Deactivation date", details.date],
+  ];
+  const body = ["Hi,", "", "This Oriental Teahouse Group app account has been deactivated.", "", ...rows.map(([label, value]) => `${label}: ${value}`), "", "Thanks"].join("\n");
+  return (
+    <Modal open onClose={onClose} eyebrow="Users & Access" title="Account deactivated" footer={<Button variant="secondary" onClick={onClose}>Done</Button>}>
+      <div className="space-y-3 text-[13px]">
+        <p>You can email these account details to the relevant department. Nothing is sent automatically.</p>
+        <dl className="space-y-1.5 rounded-[12px] border border-line bg-paper/50 p-3">
+          {rows.map(([label, value]) => (
+            <div key={label} className="flex flex-wrap gap-x-2"><dt className="font-medium">{label}:</dt><dd className="min-w-0 break-words">{value}</dd></div>
+          ))}
+        </dl>
+        <p className="text-[12px] text-mute">Enter the department’s address in To and choose a configured From account in your email app.</p>
+        <a className="inline-flex items-center gap-1.5 font-medium underline" href={emailDraftHref("Staff account deactivated", body)}><Mail className="size-4" /> Email deactivation details</a>
+      </div>
+    </Modal>
   );
 }
 

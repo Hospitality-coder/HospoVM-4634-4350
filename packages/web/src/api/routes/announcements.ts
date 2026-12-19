@@ -100,7 +100,7 @@ export const announcements = {
       if (id) {
         await db.update(ann).set(data).where(eq(ann.id, id));
         await setAttachments(context.me, "announcement", id, files);
-        return { ok: true, notified: null };
+        return { ok: true, id, venueId: data.venueId, notified: null };
       }
       const [row] = await db.insert(ann).values({ ...data, authorId: context.me.id }).returning();
       if (files.length) await setAttachments(context.me, "announcement", row.id, files);
@@ -115,7 +115,7 @@ export const announcements = {
         url: `/announcements#a${row.id}`,
         tag: `announcement-${row.id}`,
       });
-      return { ok: true, notified: { people: people.length, devices: res.sent } };
+      return { ok: true, id: row.id, venueId: row.venueId, notified: { people: people.length, devices: res.sent } };
     }),
 
   remove: member.input(z.object({ id: z.number() })).handler(async ({ context, input }) => {

@@ -3,6 +3,7 @@ import { base } from "../__core/app";
 import { auth } from "../auth";
 import { loadMe } from "../lib/permissions";
 import { workspaceAccess } from "../lib/billing";
+import { prepareActivity } from "../lib/activity-log";
 
 async function requireUser(headers: Headers) {
   const session = await auth.api.getSession({ headers });
@@ -33,7 +34,10 @@ export async function requireMember(headers: Headers) {
 export const authed = base.use(async ({ context, next }) => next({ context: await requireUser(context.headers) }));
 
 /** Signed in AND the group subscription / access code is active. */
-export const member = authed.use(async ({ context, next }) => {
+export const member = authed.use(async ({ context, path, next }, input) => {
   await requireWorkspace(context.me);
-  return next();
+  const record = await prepareActivity(context.me, path, input);
+  const result = await next();
+  await record?.(result.output);
+  return result;
 });

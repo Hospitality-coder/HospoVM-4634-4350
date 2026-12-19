@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Link } from "wouter";
-import { AlertTriangle, CalendarDays, Check, MapPin, Pencil, X } from "lucide-react";
+import { AlertTriangle, CalendarDays, Check, Mail, MapPin, Pencil, X } from "lucide-react";
 import { useCancelLeave, useCreateLeave, useDecideLeave, useLeaveStaff, useUpdateLeave } from "@/queries/leave";
 import { useVenue } from "@/lib/venue";
 import { useCan, useMe } from "@/lib/me";
 import { toast } from "@/lib/toast";
 import { shortDate, todayISO } from "@/lib/format";
 import { Avatar, Button, Field, Input, Modal, Pill, Select, Textarea } from "@/components/ui/kit";
+import { LeaveEmail } from "@/components/leave-email";
 import { LEAVE_TYPES, leaveDays, type LeaveType } from "../../shared/leave";
 import { STATUS_LABEL, STATUS_TONE, rangeLabel, toneOf, type LeaveItem } from "@/lib/leave-ui";
 
@@ -158,11 +159,15 @@ export function LeaveForm({ item, date, onClose }: { item: LeaveItem | null; dat
 /** Read-only detail with approve / decline (approvers) or edit / cancel (owner). */
 export function LeaveDetail({ item, onClose, onEdit }: { item: LeaveItem; onClose: () => void; onEdit: () => void }) {
   const { venues } = useVenue();
+  const canApprove = useCan()("leave", "edit");
+  const me = useMe();
   const decide = useDecideLeave();
   const cancel = useCancelLeave();
   const [note, setNote] = useState("");
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [showEmail, setShowEmail] = useState(false);
   const venue = venues.find((v) => v.id === item.venueId);
+  const canEmail = canApprove && me.venueIds.includes(item.venueId) && item.status === "approved" && (item.type === "annual" || item.type === "sick");
   const act = (decision: "approved" | "declined") => decide.mutate({ id: item.id, decision, note: note.trim() || null }, { onSuccess: onClose });
 
   const footer =
@@ -235,6 +240,12 @@ export function LeaveDetail({ item, onClose, onEdit }: { item: LeaveItem; onClos
           </Field>
         )}
         {item.status === "pending" && (item.mine || item.addedBy === "you") && !item.canDecide && <p className="text-[12px] text-mute">Waiting for {item.mine ? "a manager" : "an admin or manager"} to approve.</p>}
+        {canEmail && (
+          <div className="space-y-2">
+            <Button size="sm" variant="secondary" icon={<Mail className="size-4" />} aria-expanded={showEmail} onClick={() => setShowEmail((v) => !v)}>Email leave details</Button>
+            {showEmail && <LeaveEmail item={item} venue={venue?.name ?? `Venue #${item.venueId}`} />}
+          </div>
+        )}
       </div>
     </Modal>
   );

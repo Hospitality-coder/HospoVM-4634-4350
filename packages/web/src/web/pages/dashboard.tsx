@@ -8,7 +8,7 @@ import { useDashboard } from "@/queries/dashboard";
 import { useProductSales } from "@/queries/product-sales";
 import { useCan, useMe } from "@/lib/me";
 import { useVenue } from "@/lib/venue";
-import { addDays, aud, dayLabel, todayISO, daysUntil, greeting, num, pct, shortDate, timeAgo } from "@/lib/format";
+import { addDays, aud, dayLabel, todayISO, daysUntil, greeting, num, shortDate, timeAgo } from "@/lib/format";
 import { NotificationsNudge } from "@/components/notifications";
 import { Avatar, Card, CardHeader, Empty, ErrorNote, Input, Loading, PageHeader, Pill, Progress, Reveal, Stat } from "@/components/ui/kit";
 
@@ -116,13 +116,21 @@ function Body({ d }: { d: D }) {
             <Reveal i={2}><Stat label="My training" value={d.training.modules ? `${Math.round((d.training.done / d.training.modules) * 100)}%` : "—"} sub={`${d.training.done}/${d.training.modules} modules`} /></Reveal>
           </>
         )}
-        {d.labour ? (
+        {s ? (
           <Reveal i={3}>
             <Stat
-              label="Labour · 7 days"
-              value={pct(d.labour.pct)}
-              sub={`${aud(d.labour.cost)} wages`}
-              tone={d.labour.pct > (d.venues[0]?.labourTarget ?? 30) ? "down" : "up"}
+              label="Covers · 7 days"
+              value={num(s.byVenue.reduce((total, venue) => total + venue.covers, 0))}
+              sub={s.byVenue.length > 1 ? (
+                <ul className="space-y-0.5">
+                  {s.byVenue.map((venue) => (
+                    <li key={venue.venueId} className="flex justify-between gap-2">
+                      <span>{vName(venue.venueId)}</span>
+                      <span className="tnum">{num(venue.covers)}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : "Recorded covers through yesterday"}
             />
           </Reveal>
         ) : (
@@ -134,7 +142,7 @@ function Body({ d }: { d: D }) {
       </div>
 
       {s && (
-        <div className="grid gap-5 xl:grid-cols-[1.7fr_1fr]">
+        <div>
           <Reveal i={5}>
             <Card>
               <CardHeader eyebrow="Last 14 days" title="Revenue by venue" />
@@ -162,42 +170,6 @@ function Body({ d }: { d: D }) {
                     ))}
                   </AreaChart>
                 </ResponsiveContainer>
-              </div>
-            </Card>
-          </Reveal>
-          <Reveal i={6}>
-            <Card className="h-full">
-              <CardHeader eyebrow="This week" title="Venue scorecard" />
-              <div className="divide-y divide-line px-5 pb-3">
-                {s.byVenue.map((b) => {
-                  const lab = d.labour?.byVenue.find((l) => l.venueId === b.venueId);
-                  const dl = delta(b.week, b.lastWeek);
-                  return (
-                    <div key={b.venueId} className="py-3.5">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="size-2.5 rounded-full" style={{ background: colorFor(d.venues.find((x) => x.id === b.venueId) ?? { slug: "" }) }} />
-                          <span className="text-[13.5px] font-medium">{vName(b.venueId)}</span>
-                        </div>
-                        <span className="font-display tnum text-[22px] font-semibold">{aud(b.week)}</span>
-                      </div>
-                      <div className="mt-1 flex items-center justify-between text-[11.5px] text-mute">
-                        <span className={dl.tone === "up" ? "text-jade" : dl.tone === "down" ? "text-cinnabar" : ""}>{dl.text}</span>
-                        <span>
-                          {b.covers} covers · {aud(b.avgSpend, 2)} avg
-                        </span>
-                      </div>
-                      {lab && (
-                        <div className="mt-2 flex items-center gap-2">
-                          <Progress value={(lab.pct / 50) * 100} color={lab.pct > lab.target ? "var(--cinnabar)" : "var(--jade)"} />
-                          <span className="tnum w-24 shrink-0 text-right text-[11.5px] text-mute">
-                            Labour {pct(lab.pct)} / {lab.target}%
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
               </div>
             </Card>
           </Reveal>

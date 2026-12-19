@@ -23,10 +23,13 @@ import { sops } from "./routes/sops";
 import { chat } from "./routes/chat";
 import { checklists } from "./routes/checklists";
 import { events } from "./routes/events";
+import { eventImport } from "./routes/event-import";
+import { eventRunsheets as eventRunsheet } from "./routes/event-runsheets";
 import { leave } from "./routes/leave";
 import { push } from "./routes/push";
 import { account } from "./routes/account";
 import { complaints } from "./routes/complaints";
+import { activityLog } from "./routes/activity-log";
 import { upload } from "./routes/upload";
 
 // API features are oRPC procedures, one file per feature in ./routes/.
@@ -51,11 +54,14 @@ export const router = {
   chat,
   checklists,
   events,
+  eventImport,
+  eventRunsheet,
   leave,
   push,
   account,
   upload,
   complaints,
+  activityLog,
 };
 
 export type AppRouter = typeof router;

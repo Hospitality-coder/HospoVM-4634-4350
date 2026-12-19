@@ -48,7 +48,7 @@ export const checklists = {
       const data = { answers: input.answers, userId: context.me.id, status: input.submit ? "submitted" : "draft", submittedAt: input.submit ? new Date() : null };
       if (existing) await db.update(checklistRuns).set(data).where(eq(checklistRuns.id, existing.id));
       else await db.insert(checklistRuns).values({ ...data, checklistId: c.id, venueId: input.venueId, date: d });
-      return { ok: true };
+      return { ok: true, date: d };
     }),
 
   history: member.input(z.object({ venueId: z.number() })).handler(async ({ context, input }) => {
@@ -70,14 +70,14 @@ export const checklists = {
       need(context.me, "checklists", "edit");
       const { id, ...rest } = input;
       const data = { ...rest, venueId: rest.venueId ?? null };
-      if (id) await db.update(cl).set(data).where(eq(cl.id, id));
-      else await db.insert(cl).values(data);
-      return { ok: true };
+      const [row] = id ? await db.update(cl).set(data).where(eq(cl.id, id)).returning({ id: cl.id })
+        : await db.insert(cl).values(data).returning({ id: cl.id });
+      return { ok: true, id: row?.id, changed: !!row };
     }),
 
   remove: member.input(z.object({ id: z.number() })).handler(async ({ context, input }) => {
     need(context.me, "checklists", "edit");
-    await db.delete(cl).where(eq(cl.id, input.id));
-    return { ok: true };
+    const [row] = await db.delete(cl).where(eq(cl.id, input.id)).returning({ venueId: cl.venueId });
+    return { ok: true, venueId: row?.venueId, changed: !!row };
   }),
 };

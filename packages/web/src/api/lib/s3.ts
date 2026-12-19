@@ -34,12 +34,12 @@ export async function presignPut(key: string, contentType: string, size: number,
 }
 
 /** Short-lived link to a private file. Never store it — create one on each read. */
-export async function presignGet(key: string, filename?: string | null, options?: { expiresIn: number; cacheControl: string }) {
+export async function presignGet(key: string, filename?: string | null, options?: { expiresIn: number; cacheControl: string; download?: boolean }) {
   const cmd = new GetObjectCommand({
     Bucket: BUCKET(),
     Key: key,
     ResponseCacheControl: options?.cacheControl,
-    ...(filename ? { ResponseContentDisposition: `inline; filename="${filename.replace(/[^\w.\- ]/g, "_")}"` } : {}),
+    ...(filename ? { ResponseContentDisposition: `${options?.download ? "attachment" : "inline"}; filename="${filename.replace(/[^\w.\- ]/g, "_")}"` } : {}),
   });
   return getSignedUrl(s3, cmd, { expiresIn: options?.expiresIn ?? 60 * 60 * 4 });
 }

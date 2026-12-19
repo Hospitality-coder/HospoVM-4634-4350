@@ -106,20 +106,21 @@ export const roster = {
       const { venueId, userId, action } = input;
       scopeVenues(me, venueId);
       const start = ws(input.weekStart);
-      await db.transaction(async (tx) => {
+      const changed = await db.transaction(async (tx) => {
         const active = (await venueStaff(tx, venueId)).filter((s) => s.active).map((s) => s.id);
         const ids = new Set(active);
         if (!ids.has(userId)) throw new ORPCError("NOT_FOUND", { message: "That staff lane is no longer in this venue." });
         const [layout] = await tx.select().from(rosterLaneLayouts).where(layoutFor(venueId, start));
         const staffOrder = [...new Set([...(layout?.staffOrder ?? []).filter((id) => ids.has(id)), ...active])];
         const hidden = new Set((layout?.hiddenStaff ?? []).filter((id) => ids.has(id)));
+        const visibilityChanged = action === "hide" ? !hidden.has(userId) : action === "restore" ? hidden.has(userId) : true;
         if (action === "hide") hidden.add(userId);
         else if (action === "restore") hidden.delete(userId);
         else {
           const visible = staffOrder.filter((id) => !hidden.has(id));
           const index = visible.indexOf(userId);
           const neighbor = visible[index + (action === "up" ? -1 : 1)];
-          if (index < 0 || neighbor == null) return;
+          if (index < 0 || neighbor == null) return false;
           const a = staffOrder.indexOf(userId);
           const b = staffOrder.indexOf(neighbor);
           [staffOrder[a], staffOrder[b]] = [staffOrder[b], staffOrder[a]];
@@ -128,8 +129,9 @@ export const roster = {
         await tx.insert(rosterLaneLayouts).values({ venueId, weekStart: start, ...fields }).onConflictDoUpdate({
           target: [rosterLaneLayouts.venueId, rosterLaneLayouts.weekStart], set: fields,
         });
+        return visibilityChanged;
       });
-      return { ok: true };
+      return { ok: true, changed };
     }),
 
   mine: member.handler(async ({ context }) => {

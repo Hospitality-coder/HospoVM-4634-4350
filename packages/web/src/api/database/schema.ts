@@ -683,3 +683,36 @@ export const productSaleLines = sqliteTable("product_sale_lines", {
   quantityMilli: integer("quantity_milli").notNull(),
   totalCents: integer("total_cents").notNull(),
 }, (t) => [index("product_sale_lines_day").on(t.dayId)]);
+
+export const eventBookingStatus = sqliteTable("event_booking_status", {
+  eventId: integer("event_id").primaryKey().notNull().references(() => events.id, { onDelete: "cascade" }),
+  status: text("status", { enum: ["definite", "tentative"] }),
+  functionType: text("function_type"),
+});
+
+export const eventRunsheets = sqliteTable("event_runsheets", {
+  id: text("id").primaryKey().notNull(),
+  eventId: integer("event_id").notNull().references(() => events.id, { onDelete: "cascade" }),
+  objectKey: text("object_key").notNull().unique(),
+  filename: text("filename").notNull(),
+}, (t) => [index("event_runsheets_event_idx").on(t.eventId)]);
+
+export const eventRunsheetGrants = sqliteTable("event_runsheet_grants", {
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  venueId: integer("venue_id").notNull().references(() => venues.id, { onDelete: "cascade" }),
+}, (t) => [primaryKey({ columns: [t.userId, t.venueId] })]);
+
+/* ───────────── Manager activity ───────────── */
+
+// No cascading references: account changes or deleted records must not erase history.
+export const managerActivity = sqliteTable("manager_activity", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  actorId: text("actor_id").notNull(),
+  actorName: text("actor_name").notNull(),
+  occurredAt: ts("occurred_at").notNull(),
+  melbourneDate: text("melbourne_date").notNull(),
+  area: text("area").notNull(),
+  action: text("action").notNull(),
+  record: text("record").notNull(),
+  venueId: integer("venue_id"),
+}, (t) => [index("manager_activity_day_idx").on(t.melbourneDate, t.id), index("manager_activity_area_idx").on(t.area, t.id)]);

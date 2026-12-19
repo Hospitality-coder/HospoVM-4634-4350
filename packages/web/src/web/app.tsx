@@ -37,6 +37,7 @@ import Procedures from "./pages/procedures";
 import Chat from "./pages/chat";
 import Account from "./pages/account";
 import Soon from "./pages/soon";
+import AdminActivityLog from "./pages/admin/activity-log";
 import AdminUsers from "./pages/admin/users";
 import AdminSettings from "./pages/admin/settings";
 import AdminHelp from "./pages/admin/help";
@@ -104,6 +105,7 @@ function AppRoutes() {
         <Route path="/account" component={Account} />
         <Route path="/soon/:key" component={Soon} />
         <Route path="/billing" component={guard(Billing, undefined, true)} />
+        <Route path="/admin/activity-log" component={guard(AdminActivityLog, undefined, true)} />
         <Route path="/admin/users" component={UsersAccess} />
         <Route path="/admin/settings" component={guard(AdminSettings, undefined, true)} />
         <Route path="/admin/help" component={guard(AdminHelp, undefined, true)} />

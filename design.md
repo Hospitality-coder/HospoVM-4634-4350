@@ -56,3 +56,15 @@ Staggered fade-up on page load (motion, 40ms stagger). Path nodes pop in sequenc
 - Staff privacy keeps the existing paper, ink and serif headings in a readable single-column notice. Place a quiet text link below Sign in and a compact card in My account, without a consent gate. Put the short RSA collection note next to the photo/PDF upload controls in both certificate forms. Keep linked policy reading separate from any upload in progress. Remove staff phone inputs and displays without changing device notification controls.
 
 - Customer Complaint sits under Operations and follows Compliance: venue tabs, paper stat cards, compact filters and a list with status pills. Use cinnabar for new, gold for awaiting follow-up and jade for resolved. Keep the incident form and internal response in the existing modal pattern with the same private photo controls. Current Complaints sits beside the certificate widget and shows only status, venue and date in the dashboard summary.
+
+- Request Holiday adds an outline email action within eligible approved request details. Its inline attachment controls explain the device share and manual-attach options without looking like an approval command. Users & Access uses the existing modal and buttons for an optional email draft after deactivation. Both use the existing Poppins UI, paper/ink palette and mobile layout.
+
+- Events & Functions keeps its existing calendar, agenda and event form. Add an editor-only import review using the existing paper modal, date controls and flagged field patterns. Private runsheet controls are separate from staff-visible notes; venue-scoped staff grants live in Users & Access and use existing field and button styles.
+
+- Below the month grid, show just two swatches: green for Definite and blue for Tentative. These are the only booking accent colours in both single-venue and All venues views. Unset status stays neutral rather than inferring a status from an event type or venue.
+
+- The Functions Enquiry Excel import reads its booking columns directly, skips CRM totals and ignores private contact, pricing and notes columns. Only PDF and screenshot uploads use the visual reader.
+
+- Group Dashboard replaces its labour tile with a seven-day covers total and venue breakdown using existing sales access and venue selection. Remove the venue scorecard and give the existing revenue chart the full row.
+
+- Admin Activity Log uses the same paper history table as Work Checklists, with a stacked, readable list on narrow screens. Put it under Admin only, with filters for manager, area and Melbourne date, newest first. Use the existing typography, outline buttons and quiet status pills; keep the dashboard and other pages unchanged.

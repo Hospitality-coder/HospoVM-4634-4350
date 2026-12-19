@@ -23,5 +23,5 @@ export function useCan() {
 }
 
 export function canOpenUsersAccess(me: Me) {
-  return me.role === "admin" || (me.role === "manager" && me.perms.onboarding === "edit");
+  return me.role === "admin" || (me.role === "manager" && (me.perms.onboarding === "edit" || me.perms.events === "edit"));
 }
