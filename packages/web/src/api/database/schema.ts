@@ -1,3 +1,4 @@
+import { COMPLAINT_STATUSES } from "../../shared/complaints";
 import type { JourneyPosition } from "../../shared/journey-position";
 import { sqliteTable, text, integer, real, primaryKey, index, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { user } from "./auth-schema";
@@ -396,7 +397,20 @@ export const messages = sqliteTable("messages", {
 
 /* ───────────── Attachments (chat, announcements, certificates, course PDFs) ───────────── */
 
-/** ownerType: message | announcement | cert | course_module · kind: image | video | audio | pdf */
+export const customerComplaints = sqliteTable("customer_complaints", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  venueId: integer("venue_id").notNull().references(() => venues.id),
+  happenedOn: text("happened_on").notNull(),
+  complaint: text("complaint").notNull(),
+  status: text("status", { enum: COMPLAINT_STATUSES }).notNull().default("new"),
+  response: text("response"),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: ts("created_at").notNull().$defaultFn(now),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  updatedAt: ts("updated_at").notNull().$defaultFn(now),
+}, (t) => [index("customer_complaints_venue_status_idx").on(t.venueId, t.status)]);
+
+/** ownerType: message | announcement | cert | complaint | course_module · kind: image | video | audio | pdf */
 export const attachments = sqliteTable("attachments", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   ownerType: text("owner_type").notNull(),

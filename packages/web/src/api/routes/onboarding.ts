@@ -1,3 +1,4 @@
+import { canSeeCourseAudience } from "../../shared/training-audience";
 import { z } from "zod";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
@@ -8,7 +9,7 @@ import {
   milestones, staffMilestones, courses,
 } from "../database/schema";
 import { need, needAdmin, type Me } from "../lib/permissions";
-import { journeyState, refreshAssignment } from "../lib/onboarding";
+import { journeyAccess, journeyState, refreshAssignment } from "../lib/onboarding";
 import { journeyPosition, matchingJourneyStages } from "../../shared/journey-position";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -128,6 +129,10 @@ export const onboarding = {
       const [a] = await db.select().from(onboardingAssignments).where(eq(onboardingAssignments.userId, me.id));
       const [s] = await db.select().from(onboardingSteps).where(eq(onboardingSteps.id, input.stepId));
       if (!a || !s || s.journeyId !== a.journeyId) throw new ORPCError("NOT_FOUND");
+      if (s.courseId != null) {
+        const [course] = await db.select({ audience: courses.audience }).from(courses).where(eq(courses.id, s.courseId));
+        if (course && !canSeeCourseAudience(me.role, course.audience)) throw new ORPCError("NOT_FOUND");
+      }
       if (a.status === "approved") throw new ORPCError("BAD_REQUEST", { message: "Journey already approved." });
       let score: number | null = null;
       let signature: string | null = null;
@@ -196,8 +201,9 @@ export const onboarding = {
     const history = await db.select({ id: onboardingHistory.journeyId, name: onboardingJourneys.name, stageOrder: onboardingHistory.stageOrder, approvedAt: onboardingHistory.approvedAt })
       .from(onboardingHistory).innerJoin(onboardingJourneys, eq(onboardingHistory.journeyId, onboardingJourneys.id)).where(and(eq(onboardingHistory.userId, input.userId), isNotNull(onboardingHistory.approvedAt)));
     const [j] = a ? await db.select().from(onboardingJourneys).where(eq(onboardingJourneys.id, a.journeyId)) : [];
-    const st = a ? await journeyState(input.userId, a.journeyId) : [];
+    const { state: st, excludedCount } = a ? await journeyAccess(input.userId, a.journeyId) : { state: [], excludedCount: 0 };
     return {
+      excludedCount,
       user: u, journey: j ?? null, status: a?.status ?? "unassigned", stageOrder: a?.stageOrder ?? null, unlocksStaff: u.role === "staff" && !!a?.isOnboarding, note: a?.note ?? null,
       next: await nextJourney(db, input.userId, a), history: history.sort((x, y) => x.stageOrder - y.stageOrder),
       steps: st.map((s) => ({ id: s.step.id, title: s.step.title, type: s.step.type, status: s.status, score: s.progress?.score ?? null, signature: s.progress?.signature ?? null, completedAt: s.progress?.completedAt ?? null, reviewerNote: s.progress?.reviewerNote ?? null, courseProgress: s.courseProgress })),

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link } from "wouter";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { CalendarClock, ChartNoAxesColumnDecreasing, ClipboardCheck, GraduationCap, Route as RouteIcon, ShieldAlert, Users, Megaphone, ArrowUpRight, Plane } from "lucide-react";
+import { CalendarClock, ChartNoAxesColumnDecreasing, ClipboardCheck, GraduationCap, Route as RouteIcon, ShieldAlert, Users, Megaphone, MessageSquareWarning, ArrowUpRight, Plane } from "lucide-react";
+import { COMPLAINT_LABEL, COMPLAINT_TONE } from "../../shared/complaints";
 import { useMyJourney } from "@/queries/onboarding";
 import { useDashboard } from "@/queries/dashboard";
 import { useProductSales } from "@/queries/product-sales";
@@ -289,7 +290,25 @@ function Body({ d }: { d: D }) {
           </Reveal>
         )}
 
-        <Reveal i={11}>
+        {d.currentComplaints && (
+          <Reveal i={11}>
+            <Card className="h-full">
+              <CardHeader eyebrow={`${d.currentComplaints.count} open`} title="Current Complaints" action={<Link href="/complaints?f=open" className="text-[12px] text-mute hover:text-ink">View open</Link>} />
+              <div className="px-5 pb-4">
+                {d.currentComplaints.rows.length === 0 ? <Empty title="No open complaints" icon={<MessageSquareWarning className="size-5" />} /> :
+                  d.currentComplaints.rows.map((c) => <Link key={c.id} href={`/complaints/${c.id}?f=open`} className="flex flex-wrap items-center justify-between gap-2 border-b border-line/70 py-2.5 last:border-0 hover:text-cinnabar">
+                    <span>
+                      <span className="block text-[13px] font-medium">Complaint #{c.id} · {d.venues.find((v) => v.id === c.venueId)?.shortName}</span>
+                      <span className="block text-[11.5px] text-mute">{shortDate(c.happenedOn)}</span>
+                    </span>
+                    <Pill tone={COMPLAINT_TONE[c.status]}>{COMPLAINT_LABEL[c.status]}</Pill>
+                  </Link>)}
+              </div>
+            </Card>
+          </Reveal>
+        )}
+
+        <Reveal i={12}>
           <Card className="h-full">
             <CardHeader eyebrow="Me" title="My upcoming shifts" action={<Link href="/roster" className="text-[12px] text-mute hover:text-ink">Roster</Link>} />
             <div className="px-5 pb-4">

@@ -1,18 +1,30 @@
+import { canSeeCourseAudience } from "../../shared/training-audience";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../database";
-import { onboardingSteps, onboardingProgress, onboardingAssignments, courseModules, moduleCompletions, profiles, userVenues, user, onboardingJourneys } from "../database/schema";
+import { onboardingSteps, onboardingProgress, onboardingAssignments, courses, courseModules, moduleCompletions, profiles, userVenues, user, onboardingJourneys } from "../database/schema";
 
 import { computePerms } from "./permissions";
 import { pushConfigured, sendPush } from "./push";
 
 /** Returns steps for a journey with a user's state, auto-syncing course steps. */
-export async function journeyState(userId: string, journeyId: number) {
-  const steps = (await db.select().from(onboardingSteps).where(eq(onboardingSteps.journeyId, journeyId))).sort((a, b) => a.sortOrder - b.sortOrder);
+export async function scopedJourney(userId: string, journeyId: number) {
+  const allSteps = (await db.select().from(onboardingSteps).where(eq(onboardingSteps.journeyId, journeyId))).sort((a, b) => a.sortOrder - b.sortOrder);
+  const linked = allSteps.flatMap((step) => step.courseId == null ? [] : [step.courseId]);
+  const [person] = linked.length ? await db.select({ role: profiles.role }).from(profiles).where(eq(profiles.userId, userId)) : [];
+  const catalog = linked.length && person?.role !== "admin" && person?.role !== "manager"
+    ? await db.select({ id: courses.id, audience: courses.audience }).from(courses).where(inArray(courses.id, linked)) : [];
+  const excluded = new Set(catalog.filter((c) => !canSeeCourseAudience(person?.role ?? "staff", c.audience)).map((c) => c.id));
+  const steps = allSteps.filter((s) => s.courseId == null || !excluded.has(s.courseId));
+  return { steps, excludedCount: allSteps.length - steps.length };
+}
+
+export async function journeyAccess(userId: string, journeyId: number) {
+  const { steps, excludedCount } = await scopedJourney(userId, journeyId);
   const prog = await db.select().from(onboardingProgress).where(eq(onboardingProgress.userId, userId));
   const courseIds = steps.map((s) => s.courseId).filter((x): x is number => !!x);
   const mods = courseIds.length ? await db.select().from(courseModules).where(inArray(courseModules.courseId, courseIds)) : [];
   const done = await db.select().from(moduleCompletions).where(eq(moduleCompletions.userId, userId));
-  return steps.map((s) => {
+  const state = steps.map((s) => {
     const p = prog.find((x) => x.stepId === s.id);
     let courseProgress: { done: number; total: number } | null = null;
     if (s.type === "course" && s.courseId) {
@@ -23,6 +35,11 @@ export async function journeyState(userId: string, journeyId: number) {
     const status = p?.status === "returned" ? "returned" : p?.status === "done" || courseDone ? "done" : "todo";
     return { step: s, progress: p ?? null, status, courseProgress };
   });
+  return { state, excludedCount };
+}
+
+export async function journeyState(userId: string, journeyId: number) {
+  return (await journeyAccess(userId, journeyId)).state;
 }
 
 /** Notify once per transition. The persisted queue remains available without push. */
@@ -54,8 +71,8 @@ async function remindReviewers(userId: string, journeyId: number) {
 export async function refreshAssignment(userId: string, expectedJourneyId?: number) {
   const [a] = await db.select().from(onboardingAssignments).where(eq(onboardingAssignments.userId, userId));
   if (!a || a.status === "approved" || (expectedJourneyId !== undefined && a.journeyId !== expectedJourneyId)) return a?.status;
-  const state = await journeyState(userId, a.journeyId);
-  const complete = state.length > 0 && state.every((s) => s.status === "done" || (!s.step.required && s.status !== "returned"));
+  const { state, excludedCount } = await journeyAccess(userId, a.journeyId);
+  const complete = (state.length > 0 || excludedCount > 0) && state.every((s) => s.status === "done" || (!s.step.required && s.status !== "returned"));
   const next = complete ? "awaiting_approval" : "in_progress";
   if (next !== a.status) {
     const changed = await db.update(onboardingAssignments).set({ status: next }).where(and(eq(onboardingAssignments.userId, userId), eq(onboardingAssignments.journeyId, a.journeyId), eq(onboardingAssignments.status, a.status))).returning({ userId: onboardingAssignments.userId });

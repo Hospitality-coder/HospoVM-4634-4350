@@ -1,3 +1,5 @@
+import { canSeeCourseAudience } from "../../shared/training-audience";
+import { journeyState } from "../lib/onboarding";
 import { z } from "zod";
 import { publicEmail } from "../../shared/identity";
 import { and, eq, inArray } from "drizzle-orm";
@@ -7,7 +9,7 @@ import { db } from "../database";
 import { profileColumns } from "../lib/profile-columns";
 import {
   user, profiles, userVenues, milestones, staffMilestones, certifications, courseAssignments, courses,
-  courseModules, moduleCompletions, onboardingAssignments, onboardingJourneys, onboardingSteps, onboardingProgress,
+  courseModules, moduleCompletions, onboardingAssignments, onboardingJourneys,
 } from "../database/schema";
 import { need, can, type Me } from "../lib/permissions";
 import { today, addDays } from "../lib/dates";
@@ -20,14 +22,15 @@ async function assertCanSee(me: Me, userId: string) {
   if (!uv.some((v) => me.venueIds.includes(v.venueId))) throw new ORPCError("FORBIDDEN", { message: "Not in your venues." });
 }
 
-async function trainingSummary(userIds: string[]) {
+async function trainingSummary(userIds: string[], viewer: Me, roles: Map<string, string>) {
   if (!userIds.length) return new Map<string, { assigned: number; completed: number }>();
-  const assigns = await db.select().from(courseAssignments).where(inArray(courseAssignments.userId, userIds));
+  const assigns = await db.select({ userId: courseAssignments.userId, courseId: courses.id, audience: courses.audience })
+    .from(courseAssignments).innerJoin(courses, eq(courses.id, courseAssignments.courseId)).where(inArray(courseAssignments.userId, userIds));
   const mods = await db.select({ id: courseModules.id, courseId: courseModules.courseId }).from(courseModules);
   const done = await db.select().from(moduleCompletions).where(inArray(moduleCompletions.userId, userIds));
   const out = new Map<string, { assigned: number; completed: number }>();
   for (const id of userIds) {
-    const mine = assigns.filter((a) => a.userId === id);
+    const mine = assigns.filter((a) => a.userId === id && canSeeCourseAudience(viewer.role, a.audience) && canSeeCourseAudience(roles.get(id) ?? "staff", a.audience));
     let completed = 0;
     for (const a of mine) {
       const cm = mods.filter((m) => m.courseId === a.courseId);
@@ -50,7 +53,7 @@ export const staff = {
     const ms = await db.select().from(milestones);
     const sm = await db.select().from(staffMilestones).where(inArray(staffMilestones.userId, ids));
     const certs = await db.select().from(certifications).where(inArray(certifications.userId, ids));
-    const tr = await trainingSummary(ids);
+    const tr = await trainingSummary(ids, me, new Map(rows.map((r) => [r.user.id, r.profiles.role])));
     const ob = await db.select().from(onboardingAssignments).where(inArray(onboardingAssignments.userId, ids));
     const soon = addDays(today(), 30);
     const showPay = can(me, "wages", "view");
@@ -92,9 +95,8 @@ export const staff = {
     let onboarding = null;
     if (ob) {
       const [j] = await db.select().from(onboardingJourneys).where(eq(onboardingJourneys.id, ob.journeyId));
-      const steps = await db.select().from(onboardingSteps).where(eq(onboardingSteps.journeyId, ob.journeyId));
-      const prog = await db.select().from(onboardingProgress).where(and(eq(onboardingProgress.userId, id), eq(onboardingProgress.status, "done")));
-      onboarding = { status: ob.status, journey: j?.name, total: steps.length, done: prog.filter((x) => steps.some((s) => s.id === x.stepId)).length };
+      const steps = await journeyState(id, ob.journeyId);
+      onboarding = { status: ob.status, journey: j?.name, total: steps.length, done: steps.filter((s) => s.progress?.status === "done").length };
     }
     return {
       id, name: row.user.name, email: publicEmail(row.user.email), role: p.role, position: p.position, department: p.department,
@@ -108,7 +110,7 @@ export const staff = {
         return { ...m, status: s?.status ?? "not_started", progress: s?.progress ?? 0, note: s?.note ?? null, updatedAt: s?.updatedAt ?? null };
       }),
       certifications: certs,
-      courses: assigns.map(({ courses: c, course_assignments: a }) => {
+      courses: assigns.filter(({ courses: c }) => canSeeCourseAudience(me.role, c.audience) && canSeeCourseAudience(p.role, c.audience)).map(({ courses: c, course_assignments: a }) => {
         const cm = mods.filter((m) => m.courseId === c.id);
         const d = cm.filter((m) => done.some((x) => x.moduleId === m.id)).length;
         return { id: c.id, title: c.title, color: c.color, dueDate: a.dueDate, done: d, total: cm.length };

@@ -149,6 +149,7 @@ function ReviewModal({ userId, onClose }: { userId: string; onClose: () => void 
               {next && <p className="mt-1 text-[12px] text-mute">{next.stageOrder === 1 ? "For staff, access stays restricted until onboarding is approved." : "This career stage won't restrict app access."}</p>}
             </div>
           )}
+          {d.excludedCount > 0 && <p className="mb-3 rounded-[10px] bg-paper-2 p-3 text-[12px] text-mute">{d.excludedCount} Management-only {d.excludedCount === 1 ? "step was" : "steps were"} skipped for this staff member. Review the applicable steps before approving.</p>}
           {d.steps.map((s, i) => (
             <div key={s.id} className="rounded-[12px] border border-line p-3.5">
               <div className="flex items-center gap-3">

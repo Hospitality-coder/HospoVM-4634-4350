@@ -1,3 +1,4 @@
+import { canSeeCourseAudience, isManagementCourse } from "../../shared/training-audience";
 import { z } from "zod";
 import { and, eq, inArray } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
@@ -52,7 +53,7 @@ function canManageVisibility(me: Me, venueId: number | null) {
 /** Hidden courses stay reachable by their managers and through a current journey. */
 async function needCourse(me: Me, courseId: number) {
   const [row] = await catalog().where(eq(courses.id, courseId));
-  if (!row) throw new ORPCError("NOT_FOUND");
+  if (!row || !canSeeCourseAudience(me.role, row.course.audience)) throw new ORPCError("NOT_FOUND");
   const hidden = row.hiddenId != null;
   if ((!hidden && can(me, "training", "view")) || (hidden && canManageVisibility(me, row.course.venueId))) return row.course;
   const journey = me.onboarding;
@@ -65,9 +66,10 @@ async function needCourse(me: Me, courseId: number) {
 
 async function needCourseEditor(me: Me, courseId: number) {
   need(me, "training", "edit");
-  const [course] = await db.select({ venueId: courses.venueId }).from(courses).where(eq(courses.id, courseId));
-  if (!course) throw new ORPCError("NOT_FOUND");
+  const [course] = await db.select({ venueId: courses.venueId, audience: courses.audience }).from(courses).where(eq(courses.id, courseId));
+  if (!course || !canSeeCourseAudience(me.role, course.audience)) throw new ORPCError("NOT_FOUND");
   if (course.venueId != null) scopeVenues(me, course.venueId);
+  return course;
 }
 
 // Private copies follow the course's published/venue, editor, assignment and journey access.
@@ -107,6 +109,7 @@ export const training = {
     need(me, "training", "view");
     const editor = can(me, "training", "edit");
     const list = (await catalog()).flatMap(({ course, hiddenId }) => {
+      if (!canSeeCourseAudience(me.role, course.audience)) return [];
       const hidden = hiddenId != null;
       const manageVisibility = canManageVisibility(me, course.venueId);
       return hidden && !manageVisibility ? [] : [{ ...course, hidden, manageVisibility }];
@@ -179,6 +182,7 @@ export const training = {
     .handler(async ({ context, input }) => {
       need(context.me, "training", "edit");
       const { id, ...rest } = input;
+      if (!canSeeCourseAudience(context.me.role, rest.audience)) throw new ORPCError("FORBIDDEN");
       if (rest.venueId != null) scopeVenues(context.me, rest.venueId);
       if (id) {
         await needCourseEditor(context.me, id);
@@ -254,7 +258,14 @@ export const training = {
   assign: member
     .input(z.object({ courseId: z.number(), userIds: z.array(z.string()), dueDate: z.string().nullish() }))
     .handler(async ({ context, input }) => {
-      await needCourseEditor(context.me, input.courseId);
+      const course = await needCourseEditor(context.me, input.courseId);
+      if (isManagementCourse(course.audience) && input.userIds.length) {
+        const ids = [...new Set(input.userIds)];
+        const people = await db.select({ role: profiles.role }).from(profiles).where(inArray(profiles.userId, ids));
+        if (people.length !== ids.length || people.some((p) => !canSeeCourseAudience(p.role, course.audience))) {
+          throw new ORPCError("BAD_REQUEST", { message: "Management courses can only be assigned to managers or admins." });
+        }
+      }
       for (const userId of input.userIds) {
         await db
           .insert(courseAssignments)
@@ -274,7 +285,7 @@ export const training = {
     const people = await db.select({ id: user.id, name: user.name, position: profiles.position, avatarColor: profiles.avatarColor, active: profiles.active }).from(user).innerJoin(profiles, eq(profiles.userId, user.id)).where(inArray(user.id, ids));
     const assigns = await db.select().from(courseAssignments).where(inArray(courseAssignments.userId, ids));
     const cs = (await catalog()).map(({ course, hiddenId }) => ({ ...course, hidden: hiddenId != null }))
-      .filter((c) => c.venueId == null || vids.includes(c.venueId) || assigns.some((a) => a.courseId === c.id));
+      .filter((c) => canSeeCourseAudience(context.me.role, c.audience) && (c.venueId == null || vids.includes(c.venueId) || assigns.some((a) => a.courseId === c.id)));
     const mods = await db.select().from(courseModules);
     const done = await db.select().from(moduleCompletions).where(inArray(moduleCompletions.userId, ids));
     return {

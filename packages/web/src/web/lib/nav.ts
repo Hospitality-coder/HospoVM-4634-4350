@@ -1,11 +1,11 @@
 import {
   LayoutDashboard, BadgeDollarSign, CalendarDays, Users, Route as RouteIcon, GraduationCap, ShieldCheck, ChartNoAxesColumnDecreasing,
   ListChecks, PartyPopper, Megaphone, BookOpen, MessagesSquare, Plug, Settings2, Search, UserCog, CreditCard, Workflow,
-  ChefHat, UtensilsCrossed, Plane, PieChart, Sparkles, HeartHandshake, type LucideIcon,
+  ChefHat, UtensilsCrossed, Plane, PieChart, Sparkles, HeartHandshake, MessageSquareWarning, type LucideIcon,
 } from "lucide-react";
 import type { ModuleKey } from "../../shared/modules";
 
-export type NavItem = { label: string; href: string; icon: LucideIcon; module?: ModuleKey; alternateModule?: ModuleKey; adminOnly?: boolean; soon?: boolean; minLevel?: "view" | "edit" };
+export type NavItem = { label: string; href: string; icon: LucideIcon; module?: ModuleKey; alternateModule?: ModuleKey; adminOnly?: boolean; managementOnly?: boolean; soon?: boolean; minLevel?: "view" | "edit" };
 export type NavGroup = { title: string; items: NavItem[] };
 
 export const NAV: NavGroup[] = [
@@ -32,6 +32,7 @@ export const NAV: NavGroup[] = [
     title: "Operations",
     items: [
       { label: "Top Selling Products", href: "/inventory", icon: ChartNoAxesColumnDecreasing, module: "inventory", alternateModule: "sales" },
+      { label: "Customer Complaint", href: "/complaints", icon: MessageSquareWarning, managementOnly: true },
       { label: "Work Checklists", href: "/checklists", icon: ListChecks, module: "checklists" },
       { label: "Functions & Events", href: "/events", icon: PartyPopper, module: "events" },
     ],

@@ -6,19 +6,19 @@ import { attachments } from "../database/schema";
 import { publicUrl, presignGet, objectSize, deleteObjects } from "./s3";
 import type { Me } from "./permissions";
 
-export type OwnerType = "message" | "announcement" | "cert";
+export type OwnerType = "message" | "announcement" | "cert" | "complaint";
 export type Kind = "image" | "video" | "audio" | "pdf";
 
-/** Upload scope → bucket folder. Certificates are private. */
-export const SCOPES = { chat: "message", announcement: "announcement", cert: "cert" } as const;
+/** Upload scope → bucket folder. Certificates and complaint photos are private. */
+export const SCOPES = { chat: "message", announcement: "announcement", cert: "cert", complaint: "complaint" } as const;
 export type Scope = keyof typeof SCOPES;
-const FOLDER: Record<OwnerType, string> = { message: "chat", announcement: "announcements", cert: "certs" };
+const FOLDER: Record<OwnerType, string> = { message: "chat", announcement: "announcements", cert: "certs", complaint: "complaints" };
 export const folderFor = (scope: Scope) => FOLDER[SCOPES[scope]];
-export const isPrivate = (scope: Scope) => scope === "cert";
+export const isPrivate = (scope: Scope) => scope === "cert" || scope === "complaint";
 
 export const MB = 1024 * 1024;
 export const MAX_SIZE: Record<Kind, number> = { image: 15 * MB, video: 100 * MB, audio: 25 * MB, pdf: 20 * MB };
-const ALLOWED: Record<Scope, Kind[]> = { chat: ["image", "video", "audio"], announcement: ["image", "video", "audio"], cert: ["image", "pdf"] };
+const ALLOWED: Record<Scope, Kind[]> = { chat: ["image", "video", "audio"], announcement: ["image", "video", "audio"], cert: ["image", "pdf"], complaint: ["image"] };
 
 export function kindOf(mime: string): Kind | null {
   const m = mime.toLowerCase().split(";")[0].trim();
@@ -56,6 +56,7 @@ export const LIMITS: Record<OwnerType, Limits> = {
   // A chat message carries photos OR one video OR one voice message.
   message: { image: 6, video: 1, audio: 1, pdf: 0, total: 6, exclusive: true },
   announcement: { image: 6, video: 1, audio: 1, pdf: 0, total: 8 },
+  complaint: { image: 6, video: 0, audio: 0, pdf: 0, total: 6 },
   cert: { image: 3, video: 0, audio: 0, pdf: 3, total: 3 },
 };
 
@@ -122,7 +123,7 @@ export async function setAttachments(me: Me, ownerType: OwnerType, ownerId: numb
     }
     await db.insert(attachments).values({
       ownerType, ownerId, kind: kindOf(a.mime) as Kind, key: a.key,
-      url: ownerType === "cert" ? null : publicUrl(a.key),
+      url: (ownerType === "cert" || ownerType === "complaint") ? null : publicUrl(a.key),
       name: a.name ?? null, mime: a.mime, size: a.size,
       width: a.width ?? null, height: a.height ?? null, durationSec: a.durationSec ?? null,
       sortOrder: i, uploadedBy: me.id,
@@ -138,7 +139,9 @@ export async function loadAttachments(ownerType: OwnerType, ownerIds: number[]):
     .where(and(eq(attachments.ownerType, ownerType), inArray(attachments.ownerId, [...new Set(ownerIds)])))
     .orderBy(attachments.sortOrder, attachments.id);
   for (const r of rows) {
-    const url = r.url ?? (await presignGet(r.key, r.name));
+    const url = ownerType === "complaint"
+      ? await presignGet(r.key, r.name, { expiresIn: 900, cacheControl: "private, no-store" })
+      : r.url ?? await presignGet(r.key, r.name);
     const a: Attachment = {
       id: r.id, key: r.key, kind: r.kind as Kind, url, name: r.name, mime: r.mime, size: r.size,
       width: r.width, height: r.height, durationSec: r.durationSec,

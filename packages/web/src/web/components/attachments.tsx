@@ -6,7 +6,7 @@ import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 export type Kind = "image" | "video" | "audio" | "pdf";
-export type Scope = "chat" | "announcement" | "cert";
+export type Scope = "chat" | "announcement" | "cert" | "complaint";
 
 /** Attachment as returned by the API. */
 export type Att = {
@@ -29,6 +29,7 @@ export type Limits = { image: number; video: number; audio: number; pdf: number;
 export const LIMITS: Record<Scope, Limits> = {
   chat: { image: 6, video: 1, audio: 1, pdf: 0, total: 6, exclusive: true },
   announcement: { image: 6, video: 1, audio: 1, pdf: 0, total: 8 },
+  complaint: { image: 6, video: 0, audio: 0, pdf: 0, total: 6 },
   cert: { image: 3, video: 0, audio: 0, pdf: 3, total: 3 },
 };
 const MB = 1024 * 1024;
@@ -37,6 +38,7 @@ const ACCEPT: Record<Scope, string> = {
   chat: "image/*,video/*",
   announcement: "image/*,video/*,audio/*",
   cert: "image/*,application/pdf",
+  complaint: "image/*",
 };
 const MAX_RECORD_SEC = 5 * 60;
 
@@ -125,6 +127,7 @@ function put(url: string, blob: Blob, headers: Record<string, string>, onProgres
 /** Composer state: pick / record files, upload them straight to storage, and hand back the list for saving. */
 export function useAttachments(scope: Scope, initial: Att[] = []) {
   const [items, setItems] = useState<Item[]>(() => initial.map((a) => ({ ...a, localId: a.key, status: "done" as const, progress: 1 })));
+  const [preparing, setPreparing] = useState(0);
   const ref = useRef(items);
   ref.current = items;
   const limits = LIMITS[scope];
@@ -170,12 +173,18 @@ export function useAttachments(scope: Scope, initial: Att[] = []) {
 
   const addFiles = useCallback(
     async (files: FileList | File[]) => {
-      for (const f of Array.from(files)) {
-        const kind = kindOf(mimeOf(f, f.name));
-        if (kind === "image") {
-          const s = await shrinkImage(f, scope === "cert" ? 2200 : 1600);
-          void addBlob(s.blob, s.name, { width: s.width, height: s.height });
-        } else void addBlob(f, f.name);
+      const picked = Array.from(files);
+      setPreparing((n) => n + 1);
+      try {
+        for (const f of picked) {
+          const kind = kindOf(mimeOf(f, f.name));
+          if (kind === "image") {
+            const s = await shrinkImage(f, scope === "cert" ? 2200 : 1600);
+            void addBlob(s.blob, s.name, { width: s.width, height: s.height });
+          } else void addBlob(f, f.name);
+        }
+      } finally {
+        setPreparing((n) => n - 1);
       }
     },
     [addBlob, scope],
@@ -193,7 +202,7 @@ export function useAttachments(scope: Scope, initial: Att[] = []) {
     addBlob,
     remove,
     reset,
-    busy: items.some((x) => x.status === "uploading"),
+    busy: preparing > 0 || items.some((x) => x.status === "uploading"),
     hasErrors: items.some((x) => x.status === "error"),
     /** Payload for the API. */
     payload: done.map((x) => ({ key: x.key, mime: x.mime, size: x.size, name: x.name ?? null, width: x.width ?? null, height: x.height ?? null, durationSec: x.durationSec ?? null })),

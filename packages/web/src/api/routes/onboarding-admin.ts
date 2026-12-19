@@ -1,3 +1,4 @@
+import { isManagementCourse } from "../../shared/training-audience";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
@@ -49,7 +50,8 @@ export const onboardingAdmin = {
 
   courses: member.handler(async ({ context }) => {
     needAdmin(context.me);
-    return db.select({ id: courses.id, title: courses.title }).from(courses);
+    const rows = await db.select({ id: courses.id, title: courses.title, audience: courses.audience }).from(courses);
+    return rows.map(({ id, title, audience }) => ({ id, title, managementOnly: isManagementCourse(audience) }));
   }),
 
   saveJourney: member

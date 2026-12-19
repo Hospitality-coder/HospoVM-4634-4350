@@ -1,10 +1,12 @@
+import { canSeeCourseAudience } from "../../shared/training-audience";
 import { z } from "zod";
 import { and, eq, gte, inArray, lte, desc } from "drizzle-orm";
+import { canManageComplaints, currentComplaints } from "../lib/complaints";
 import { member } from "../middleware/auth";
 import { db } from "../database";
 import {
   venues, dailySales, shifts, profiles, user, stockLevels, inventoryItems, events, certifications, userVenues,
-  onboardingAssignments, leaveRequests, checklists, checklistRuns, announcements, courseAssignments, courseModules, moduleCompletions,
+  onboardingAssignments, leaveRequests, checklists, checklistRuns, announcements, courses, courseAssignments, courseModules, moduleCompletions,
 } from "../database/schema";
 import { can, need, scopeVenues } from "../lib/permissions";
 import { today, addDays, shiftHours } from "../lib/dates";
@@ -130,8 +132,9 @@ export const dashboard = {
     /* Personal */
     const myShifts = (await db.select().from(shifts).where(and(eq(shifts.userId, me.id), eq(shifts.published, true), gte(shifts.date, t), lte(shifts.date, addDays(t, 13)))))
       .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)).slice(0, 5);
-    const assigned = await db.select().from(courseAssignments).where(eq(courseAssignments.userId, me.id));
-    const aIds = assigned.map((a) => a.courseId);
+    const assigned = await db.select({ id: courses.id, audience: courses.audience }).from(courseAssignments)
+      .innerJoin(courses, eq(courseAssignments.courseId, courses.id)).where(eq(courseAssignments.userId, me.id));
+    const aIds = assigned.filter((a) => canSeeCourseAudience(me.role, a.audience)).map((a) => a.id);
     const mods = aIds.length ? await db.select().from(courseModules).where(inArray(courseModules.courseId, aIds)) : [];
     const comp = await db.select().from(moduleCompletions).where(eq(moduleCompletions.userId, me.id));
     const training = { assigned: aIds.length, modules: mods.length, done: mods.filter((m) => comp.some((c) => c.moduleId === m.id)).length };
@@ -147,6 +150,7 @@ export const dashboard = {
       lowStock: low,
       events: upcoming,
       expiring,
+      currentComplaints: canManageComplaints(me) ? await currentComplaints(ids) : null,
       awaiting,
       leavePending,
       checklists: { due: checklistDue, done: checklistDone },

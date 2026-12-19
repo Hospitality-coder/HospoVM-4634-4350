@@ -21,6 +21,7 @@ function useVisibleNav() {
         if (i.href === "/onboarding") return me.role === "staff" || me.onboarding ? i : null;
         if (i.href === "/onboarding/review" && me.role === "staff") return null;
         if (i.href === "/admin/users") return canOpenUsersAccess(me) ? i : null;
+        if (i.managementOnly && me.role === "staff") return null;
         if (i.adminOnly) return me.role === "admin" ? i : null;
         if (!i.module) return i;
         if (i.alternateModule && enabled[i.alternateModule] !== false && me.perms[i.alternateModule] !== "none") return i;

@@ -1,7 +1,7 @@
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectsCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectsCommand, HeadObjectCommand, type S3ClientConfig } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
-export const s3 = new S3Client({
+const config: S3ClientConfig = {
   region: "auto",
   endpoint: process.env.S3_ENDPOINT,
   forcePathStyle: false,
@@ -9,13 +9,16 @@ export const s3 = new S3Client({
     accessKeyId: process.env.S3_ACCESS_KEY_ID ?? "",
     secretAccessKey: process.env.S3_SECRET_ACCESS_KEY ?? "",
   },
-});
+};
+export const s3 = new S3Client(config);
+// The browser provides the body after signing. Do not sign a checksum for an empty body.
+const directUpload = new S3Client({ ...config, requestChecksumCalculation: "WHEN_REQUIRED" });
 
 const BUCKET = () => process.env.S3_BUCKET ?? "";
 
 export const publicUrl = (key: string) => `https://${BUCKET()}.t3.tigrisfiles.io/${key}`;
 
-/** Presigned PUT. Public files carry the public-read ACL; private ones (certificates) carry none. */
+/** Presigned PUT. Public files carry the public-read ACL; private files carry none. */
 export async function presignPut(key: string, contentType: string, size: number, isPublic: boolean) {
   const cmd = new PutObjectCommand({
     Bucket: BUCKET(),
@@ -24,20 +27,21 @@ export async function presignPut(key: string, contentType: string, size: number,
     ContentLength: size,
     ...(isPublic ? { ACL: "public-read" as const } : {}),
   });
-  return getSignedUrl(s3, cmd, {
+  return getSignedUrl(directUpload, cmd, {
     expiresIn: 900,
     signableHeaders: new Set(isPublic ? ["x-amz-acl", "content-type", "content-length"] : ["content-type", "content-length"]),
   });
 }
 
 /** Short-lived link to a private file. Never store it — create one on each read. */
-export async function presignGet(key: string, filename?: string | null, seconds = 60 * 60 * 4) {
+export async function presignGet(key: string, filename?: string | null, options?: { expiresIn: number; cacheControl: string }) {
   const cmd = new GetObjectCommand({
     Bucket: BUCKET(),
     Key: key,
+    ResponseCacheControl: options?.cacheControl,
     ...(filename ? { ResponseContentDisposition: `inline; filename="${filename.replace(/[^\w.\- ]/g, "_")}"` } : {}),
   });
-  return getSignedUrl(s3, cmd, { expiresIn: seconds });
+  return getSignedUrl(s3, cmd, { expiresIn: options?.expiresIn ?? 60 * 60 * 4 });
 }
 
 /** Size of an uploaded object, or null if it isn't there. */

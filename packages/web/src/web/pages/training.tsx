@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import { BookOpen, Clock, Eye, EyeOff, GraduationCap, Plus, Search, UserPlus, CheckCircle2, Pencil } from "lucide-react";
+import { canSeeCourseAudience } from "../../shared/training-audience";
 import { useCourses, useMatrix, useSaveCourse, useAssignCourse, useSetCourseHidden } from "@/queries/training";
 import { useDirectory } from "@/queries/admin";
 import { useCan, useMe } from "@/lib/me";
@@ -270,7 +271,7 @@ function AssignModal({ course, onClose }: { course: Course; onClose: () => void 
   const [picked, setPicked] = useState<string[]>([]);
   const [due, setDue] = useState("");
   const [venueFilter, setVenueFilter] = useState<number | 0>(0);
-  const people = (dir.data ?? []).filter((p) => !venueFilter || p.venueIds.includes(venueFilter));
+  const people = (dir.data ?? []).filter((p) => canSeeCourseAudience(p.role, course.audience) && (!venueFilter || p.venueIds.includes(venueFilter)));
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   return (
     <Modal

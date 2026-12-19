@@ -26,6 +26,7 @@ import MyOnboarding from "./pages/onboarding";
 import OnboardingReview from "./pages/onboarding-review";
 import Training from "./pages/training";
 import CoursePlayer from "./pages/course";
+import Complaints from "./pages/complaints";
 import Compliance from "./pages/compliance";
 import ProductSalesPage from "./pages/product-sales";
 import Checklists from "./pages/checklists";
@@ -63,6 +64,14 @@ function Home() {
   return <Dashboard />;
 }
 
+function ComplaintRoute({ params }: { params?: { id?: string } }) {
+  const me = useMe();
+  if (me.role !== "admin" && me.role !== "manager") return <Locked reason="permission" />;
+  const id = params?.id === undefined ? undefined : Number(params.id);
+  if (id !== undefined && (!Number.isSafeInteger(id) || id <= 0)) return <Redirect to="/complaints" />;
+  return <Complaints id={id} />;
+}
+
 function UsersAccess() {
   return canOpenUsersAccess(useMe()) ? <AdminUsers /> : <Locked reason="permission" />;
 }
@@ -82,6 +91,8 @@ function AppRoutes() {
         <Route path="/onboarding/review" component={guard(OnboardingReview, "onboarding")} />
         <Route path="/training" component={guard(Training, "training")} />
         <Route path="/training/:id" component={CoursePlayer} />
+        <Route path="/complaints/:id" component={ComplaintRoute} />
+        <Route path="/complaints" component={ComplaintRoute} />
         <Route path="/compliance" component={guard(Compliance, "compliance")} />
         <Route path="/inventory" component={ProductSalesPage} />
         <Route path="/checklists" component={guard(Checklists, "checklists")} />

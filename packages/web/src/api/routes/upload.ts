@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { member } from "../middleware/auth";
+import { needComplaints } from "../lib/complaints";
 import { need } from "../lib/permissions";
 import { presignPut, publicUrl } from "../lib/s3";
 import { checkUpload, folderFor, isPrivate, type Scope } from "../lib/attachments";
@@ -18,7 +19,7 @@ export const upload = {
    */
   presign: member
     .input(z.object({
-      scope: z.enum(["chat", "announcement", "cert"]),
+      scope: z.enum(["chat", "announcement", "cert", "complaint"]),
       filename: z.string().max(200),
       contentType: z.string().max(100),
       size: z.number().int().positive(),
@@ -28,6 +29,7 @@ export const upload = {
       const scope = input.scope as Scope;
       if (scope === "chat") need(me, "chat", "view");
       if (scope === "announcement") need(me, "announcements", "edit");
+      if (scope === "complaint") needComplaints(me);
       // Certificates: anyone may upload their own; managers attach for others (checked when saving).
       const mime = input.contentType.split(";")[0].trim().toLowerCase();
       const kind = checkUpload(scope, mime, input.size);

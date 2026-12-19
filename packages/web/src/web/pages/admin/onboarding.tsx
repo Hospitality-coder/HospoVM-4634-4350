@@ -339,11 +339,11 @@ function StepModal({ journeyId, s, onClose }: { journeyId: number; s: S | null; 
         </Field>
         {type === "video" && <Field label="Video URL"><Input value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="https://youtube.com/watch?v=…" /></Field>}
         {type === "course" && (
-          <Field label="Training course">
+          <Field label="Training course" hint="Management courses are skipped for staff. Use them only for steps meant for managers and admins.">
             {courses.isLoading ? <Loading /> : (
               <Select value={courseId ?? ""} onChange={(e) => setCourseId(e.target.value ? Number(e.target.value) : null)}>
                 <option value="">Choose a course…</option>
-                {(courses.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+                {(courses.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.title}{c.managementOnly ? " · Management only" : ""}</option>)}
               </Select>
             )}
           </Field>
