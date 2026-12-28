@@ -127,6 +127,7 @@ function JourneyStageEditor({ userId, pathChanged = false }: { userId: string; p
   const currentId = current?.id ?? null;
   const selected = draft?.currentId === currentId ? stages.find((s) => s.id === draft.id) : undefined;
   const changing = !!selected && selected.id !== currentId;
+  const backward = !!selected && !!current && selected.stageOrder < current.stageOrder;
   return (
     <div className="space-y-2">
       <p className="text-[13px] text-mute">Current: {current ? `Stage ${current.stageOrder || "—"} · ${current.name}${current.status === "approved" ? " (approved)" : ""}` : "Not assigned"}</p>
@@ -144,8 +145,9 @@ function JourneyStageEditor({ userId, pathChanged = false }: { userId: string; p
           }}>Save journey stage</Button>
         </div>
       ) : <p className="text-[13px] text-mute">No active stages with steps match this staff member’s primary venue and position.</p>}
-      {pathChanged ? <p className="text-[11.5px] text-mute">Save the account changes first to choose a stage in the updated path.</p> : stages.length > 0 && <p className="text-[11.5px] text-mute">Choose any stage in this path. Progress and approvals are kept. Skipped stages are not marked complete.</p>}
-      {changing && selected?.stageOrder === 1 && !selected.approved && !pathChanged && <output className="block rounded-[10px] border border-line bg-paper-2 px-3 py-2 text-[12px] text-ink">Moving to this Stage 1 restricts app access until it’s approved.</output>}
+      {pathChanged ? <p className="text-[11.5px] text-mute">Save the account changes first to choose a stage in the updated path.</p> : stages.length > 0 && <p className="text-[11.5px] text-mute">Moving back restarts only the selected stage. Earlier attempts and approvals stay in history. Skipped stages aren’t marked complete.</p>}
+      {changing && backward && !pathChanged && <output className="block rounded-[10px] border border-line bg-paper-2 px-3 py-2 text-[12px] text-ink">Stage {selected.stageOrder} will start with blank quizzes and incomplete steps. All other stages are kept.</output>}
+      {changing && selected?.stageOrder === 1 && !selected.approved && !selected.keepsAccess && !pathChanged && <output className="block rounded-[10px] border border-line bg-paper-2 px-3 py-2 text-[12px] text-ink">Moving to this Stage 1 restricts app access until it’s approved.</output>}
     </div>
   );
 }
@@ -506,7 +508,7 @@ function PermsModal({ u, onClose }: { u: U; onClose: () => void }) {
                           {m.sensitive && <Pill tone="red" className="!px-1.5 !py-0 text-[10px]">$</Pill>}
                           {cur && <Pill tone="gold" className="!px-1.5 !py-0 text-[10px]">Override</Pill>}
                         </div>
-                        <div className="text-[11.5px] text-mute">{eff === "edit" ? m.editMeans : eff === "view" ? m.viewMeans : "Hidden from menu"}</div>
+                        <div className="text-[11.5px] text-mute">{m.key === "leave" && u.role === "manager" && eff !== "none" ? (eff === "edit" ? "View team calendar and edit or approve requests at assigned venues" : "View team calendar at assigned venues; cannot edit or approve team leave") : eff === "edit" ? m.editMeans : eff === "view" ? m.viewMeans : "Hidden from menu"}</div>
                       </div>
                       <div className="inline-flex rounded-[9px] border border-line bg-paper-2/60 p-0.5">
                         {LEVELS.map((l) => {

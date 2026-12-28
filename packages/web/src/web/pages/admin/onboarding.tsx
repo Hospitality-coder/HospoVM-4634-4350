@@ -11,6 +11,8 @@ import { JOURNEY_POSITIONS, JOURNEY_POSITION_LABEL, type JourneyPosition } from 
 import { cn } from "@/lib/utils";
 import { Button, Card, CardHeader, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Reveal, Select, Textarea, Toggle } from "@/components/ui/kit";
 
+import { DrillPath, DrillTiles } from "@/components/drilldown-tiles";
+
 type J = NonNullable<ReturnType<typeof useJourneysAdmin>["data"]>[number];
 type S = J["steps"][number];
 type StepType = "document" | "video" | "course" | "quiz" | "acknowledge";
@@ -35,9 +37,13 @@ export default function AdminOnboarding() {
   const { venues } = useVenue();
   const [venueFilter, setVenueFilter] = useState("");
   const [positionFilter, setPositionFilter] = useState("");
-  const list = (q.data ?? []).filter((j) => (showArchived || j.active)
-    && (!venueFilter || (venueFilter === "shared" ? j.venueId == null : j.venueId === Number(venueFilter)))
-    && (!positionFilter || (positionFilter === "shared" ? j.position == null : j.position === positionFilter)));
+  const all = (q.data ?? []).filter((j) => showArchived || j.active);
+  const venueChoices = [{ id: "all", label: "All venues" }, ...venues.map((v) => ({ id: String(v.id), label: v.name })), { id: "shared", label: "Shared templates only" }];
+  const positionChoices = [{ id: "all", label: "All positions" }, ...JOURNEY_POSITIONS.map((p) => ({ id: p, label: JOURNEY_POSITION_LABEL[p] })), { id: "shared", label: "Shared positions only" }];
+  const matchesVenue = (j: J, id: string) => id === "all" || (id === "shared" ? j.venueId == null : j.venueId == null || j.venueId === Number(id));
+  const matchesPosition = (j: J, id: string) => id === "all" || (id === "shared" ? j.position == null : j.position == null || j.position === id);
+  const venueRows = all.filter((j) => matchesVenue(j, venueFilter));
+  const list = venueRows.filter((j) => matchesPosition(j, positionFilter));
   const current = list.find((j) => j.id === sel) ?? list[0] ?? null;
   const awaiting = (q.data ?? []).reduce((n, j) => n + j.awaiting, 0);
 
@@ -58,13 +64,16 @@ export default function AdminOnboarding() {
           </>
         }
       />
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 sm:max-w-xl">
-        <Field label="Filter by venue"><Select aria-label="Filter by venue" value={venueFilter} onChange={(e) => setVenueFilter(e.target.value)}><option value="">Any venue</option><option value="shared">All-venue journeys only</option>{venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</Select></Field>
-        <Field label="Filter by position"><Select aria-label="Filter by position" value={positionFilter} onChange={(e) => setPositionFilter(e.target.value)}><option value="">Any position</option><option value="shared">All-position journeys only</option>{JOURNEY_POSITIONS.map((p) => <option key={p} value={p}>{JOURNEY_POSITION_LABEL[p]}</option>)}</Select></Field>
-      </div>
       {q.isLoading && <Loading />}
       {q.error && <ErrorNote error={q.error} />}
-      {q.data && (
+      {q.data && <>
+        <label className="mb-4 flex items-center gap-2 text-[12.5px] text-mute">
+          <input type="checkbox" aria-label="Show archived" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} className="accent-[var(--cinnabar)]" /> Show archived
+        </label>
+        <DrillPath root="Venues" path={[venueChoices.find((c) => c.id === venueFilter)?.label, positionChoices.find((c) => c.id === positionFilter)?.label].filter((s): s is string => !!s)} onBack={(depth) => { if (!depth) setVenueFilter(""); setPositionFilter(""); }} />
+        {!venueFilter ? <DrillTiles title="Choose a venue" variant="venue" choices={venueChoices.map((c) => ({ ...c, count: all.filter((j) => matchesVenue(j, c.id)).length }))} onPick={setVenueFilter} /> : !positionFilter ? <DrillTiles title="Choose a position" choices={positionChoices.map((c) => ({ ...c, count: venueRows.filter((j) => matchesPosition(j, c.id)).length }))} onPick={setPositionFilter} /> : null}
+      </>}
+      {q.data && venueFilter && positionFilter && (
         <div className="grid gap-5 lg:grid-cols-[300px_1fr]">
           <div className="space-y-2.5">
             {list.map((j, i) => (
@@ -87,14 +96,11 @@ export default function AdminOnboarding() {
               </Reveal>
             ))}
             {list.length === 0 && <Card><Empty icon={<RouteIcon className="size-5" />} title="No matching journeys" body="Change the filters or create a journey." /></Card>}
-            <label className="flex items-center gap-2 px-1 pt-1 text-[12.5px] text-mute">
-              <input type="checkbox" aria-label="Show archived" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} className="accent-[var(--cinnabar)]" /> Show archived
-            </label>
           </div>
           {current ? <JourneyDetail key={current.id} j={current} onEdit={() => setEditJ(current)} /> : <Card><Empty title="Select a journey" /></Card>}
         </div>
       )}
-      {editJ && <JourneyModal journeys={q.data ?? []} j={editJ === "new" ? null : editJ} onClose={() => setEditJ(null)} onCreated={(id) => { setSel(id); setVenueFilter(""); setPositionFilter(""); }} />}
+      {editJ && <JourneyModal journeys={q.data ?? []} j={editJ === "new" ? null : editJ} onClose={() => setEditJ(null)} onCreated={(id) => { setSel(id); setVenueFilter("all"); setPositionFilter("all"); }} />}
     </div>
   );
 }

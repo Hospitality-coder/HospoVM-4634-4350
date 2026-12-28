@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { db } from "../database";
-import { profiles, permissions, userVenues, settings, venues, onboardingAssignments } from "../database/schema";
+import { profiles, permissions, userVenues, settings, venues, onboardingAssignments, onboardingStageAttempts } from "../database/schema";
 import {
   DEFAULT_ROLE_LEVELS, MODULE_KEYS, SENSITIVE, ONBOARDING_OPEN, atLeast,
   type Level, type ModuleKey, type Role,
@@ -75,7 +75,11 @@ export async function loadMe(u: { id: string; name: string; email: string }): Pr
     venueIds = (await db.select().from(userVenues).where(eq(userVenues.userId, u.id))).map((v) => v.venueId);
   }
   const [ob] = await db.select().from(onboardingAssignments).where(eq(onboardingAssignments.userId, u.id));
-  const onboardingLocked = role === "staff" && !!ob?.isOnboarding && ob.status !== "approved";
+  const mightLock = role === "staff" && !!ob?.isOnboarding && ob.status !== "approved";
+  // A restart doesn't revoke access earned by approval of this same onboarding stage.
+  const previouslyApproved = mightLock && await db.$count(onboardingStageAttempts, and(eq(onboardingStageAttempts.userId, u.id),
+    eq(onboardingStageAttempts.journeyId, ob.journeyId), isNotNull(onboardingStageAttempts.approvedAt)));
+  const onboardingLocked = mightLock && !previouslyApproved;
   const perms = await computePerms(u.id, role, onboardingLocked);
   return {
     id: u.id, name: u.name, email: u.email, role,

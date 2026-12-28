@@ -37,6 +37,7 @@ export const useChatPeople = (enabled: boolean) => useQuery({ ...orpc.chat.peopl
 /* Checklists */
 export const useChecklistsToday = (venueId: number, date?: string) => useQuery(orpc.checklists.today.queryOptions({ input: { venueId, date } }));
 export const useChecklistHistory = (venueId: number, enabled: boolean) => useQuery({ ...orpc.checklists.history.queryOptions({ input: { venueId } }), enabled });
+export const useChecklistHistoryDetail = (venueId: number, id: number) => useQuery(orpc.checklists.historyDetail.queryOptions({ input: { venueId, id } }));
 export const useSaveRun = () => useAction(orpc.checklists.saveRun.mutationOptions(), [orpc.checklists.key(), orpc.dashboard.key()], false);
 export const useSaveChecklist = () => useAction(orpc.checklists.save.mutationOptions(), [orpc.checklists.key()], "Checklist saved");
 export const useRemoveChecklist = () => useAction(orpc.checklists.remove.mutationOptions(), [orpc.checklists.key()], "Checklist deleted");

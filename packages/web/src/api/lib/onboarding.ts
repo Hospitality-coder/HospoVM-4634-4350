@@ -1,29 +1,40 @@
 import { canSeeCourseAudience } from "../../shared/training-audience";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "../database";
-import { onboardingSteps, onboardingProgress, onboardingAssignments, courses, courseModules, moduleCompletions, profiles, userVenues, user, onboardingJourneys } from "../database/schema";
+import { onboardingSteps, onboardingProgress, onboardingAssignments, onboardingStageAttempts, onboardingRetryModules, courses, courseModules, moduleCompletions, profiles, userVenues, user, onboardingJourneys } from "../database/schema";
 
 import { computePerms } from "./permissions";
 import { pushConfigured, sendPush } from "./push";
 
 /** Returns steps for a journey with a user's state, auto-syncing course steps. */
-export async function scopedJourney(userId: string, journeyId: number) {
-  const allSteps = (await db.select().from(onboardingSteps).where(eq(onboardingSteps.journeyId, journeyId))).sort((a, b) => a.sortOrder - b.sortOrder);
+type Store = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export async function latestStageRetry(userId: string, journeyId: number, store: Store = db) {
+  const [row] = await store.select({ id: onboardingStageAttempts.id }).from(onboardingStageAttempts)
+    .where(and(eq(onboardingStageAttempts.userId, userId), eq(onboardingStageAttempts.journeyId, journeyId)))
+    .orderBy(desc(onboardingStageAttempts.restartedAt), desc(onboardingStageAttempts.id)).limit(1);
+  return row?.id ?? null;
+}
+
+export async function scopedJourney(userId: string, journeyId: number, store: Store = db) {
+  const allSteps = (await store.select().from(onboardingSteps).where(eq(onboardingSteps.journeyId, journeyId))).sort((a, b) => a.sortOrder - b.sortOrder);
   const linked = allSteps.flatMap((step) => step.courseId == null ? [] : [step.courseId]);
-  const [person] = linked.length ? await db.select({ role: profiles.role }).from(profiles).where(eq(profiles.userId, userId)) : [];
+  const [person] = linked.length ? await store.select({ role: profiles.role }).from(profiles).where(eq(profiles.userId, userId)) : [];
   const catalog = linked.length && person?.role !== "admin" && person?.role !== "manager"
-    ? await db.select({ id: courses.id, audience: courses.audience }).from(courses).where(inArray(courses.id, linked)) : [];
+    ? await store.select({ id: courses.id, audience: courses.audience }).from(courses).where(inArray(courses.id, linked)) : [];
   const excluded = new Set(catalog.filter((c) => !canSeeCourseAudience(person?.role ?? "staff", c.audience)).map((c) => c.id));
   const steps = allSteps.filter((s) => s.courseId == null || !excluded.has(s.courseId));
   return { steps, excludedCount: allSteps.length - steps.length };
 }
 
-export async function journeyAccess(userId: string, journeyId: number) {
-  const { steps, excludedCount } = await scopedJourney(userId, journeyId);
-  const prog = await db.select().from(onboardingProgress).where(eq(onboardingProgress.userId, userId));
+export async function journeyAccess(userId: string, journeyId: number, store: Store = db) {
+  const { steps, excludedCount } = await scopedJourney(userId, journeyId, store);
+  const prog = await store.select().from(onboardingProgress).where(eq(onboardingProgress.userId, userId));
   const courseIds = steps.map((s) => s.courseId).filter((x): x is number => !!x);
-  const mods = courseIds.length ? await db.select().from(courseModules).where(inArray(courseModules.courseId, courseIds)) : [];
-  const done = await db.select().from(moduleCompletions).where(eq(moduleCompletions.userId, userId));
+  const mods = courseIds.length ? await store.select().from(courseModules).where(inArray(courseModules.courseId, courseIds)) : [];
+  const retry = courseIds.length ? await latestStageRetry(userId, journeyId, store) : null;
+  const done = !courseIds.length ? [] : retry ? await store.select().from(onboardingRetryModules).where(eq(onboardingRetryModules.attemptId, retry))
+    : await store.select().from(moduleCompletions).where(eq(moduleCompletions.userId, userId));
   const state = steps.map((s) => {
     const p = prog.find((x) => x.stepId === s.id);
     let courseProgress: { done: number; total: number } | null = null;

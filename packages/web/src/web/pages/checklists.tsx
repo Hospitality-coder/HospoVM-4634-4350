@@ -1,13 +1,13 @@
 import { useMemo, useState } from "react";
 import { Check, CheckCircle2, ClipboardList, Clock, Minus, Pencil, Plus, Trash2, X } from "lucide-react";
-import { useChecklistsToday, useChecklistHistory, useSaveRun, useSaveChecklist, useRemoveChecklist } from "@/queries/hub";
+import { useChecklistsToday, useChecklistHistory, useChecklistHistoryDetail, useSaveRun, useSaveChecklist, useRemoveChecklist } from "@/queries/hub";
 import { useVenue } from "@/lib/venue";
 import { addDays, dayLabel, dateTime, todayISO } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { Button, Card, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Progress, Reveal, Select, Tabs, Toggle } from "@/components/ui/kit";
 import { useMe } from "@/lib/me";
-import { ChecklistPhoto } from "@/components/checklist-photo";
+import { ChecklistPhoto, SharedChecklistPhoto, type ProofChange } from "@/components/checklist-photo";
 import { VenueTabs } from "@/components/venue-tabs";
 
 type Data = NonNullable<ReturnType<typeof useChecklistsToday>["data"]>;
@@ -36,9 +36,9 @@ export default function Checklists() {
           </>
         }
       />
-      {q.data?.canEdit && <Tabs className="mb-4" value={tab} onChange={setTab} items={[{ value: "today", label: "Daily" }, { value: "history", label: "History" }]} />}
-      {tab === "history" ? (
-        <History venueId={firstVenueId} />
+      {q.data?.canReview && <Tabs className="mb-4" value={tab} onChange={setTab} items={[{ value: "today", label: "Daily" }, { value: "history", label: "History" }]} />}
+      {tab === "history" && q.data?.canReview ? (
+        <History key={firstVenueId} venueId={firstVenueId} />
       ) : (
         <>
           <div className="mb-4 flex items-center gap-2">
@@ -80,16 +80,19 @@ export default function Checklists() {
           </div>
         </>
       )}
-      {open && q.data && <RunModal key={`${firstVenueId}:${open.id}:${date}`} cl={open} date={date} venueId={firstVenueId} canEdit={q.data.canEdit} onClose={() => setOpenId(null)} />}
+      {open && q.data && <RunModal key={`${firstVenueId}:${open.id}:${date}`} cl={open} date={date} venueId={firstVenueId} canEdit={q.data.canEdit} proofEnabled={q.data.proofEnabled} onClose={() => setOpenId(null)} />}
       {editing && <EditModal cl={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
-function RunModal({ cl, date, venueId, canEdit, onClose }: { cl: CL; date: string; venueId: number; canEdit: boolean; onClose: () => void }) {
+function RunModal({ cl, date, venueId, canEdit, proofEnabled, onClose }: { cl: CL; date: string; venueId: number; canEdit: boolean; proofEnabled: boolean; onClose: () => void }) {
   const save = useSaveRun();
   const me = useMe();
   const [answers, setAnswers] = useState<Record<string, Ans>>((cl.run?.answers as Record<string, Ans>) ?? {});
+  const [answeredAt, setAnsweredAt] = useState<Record<string, number>>({});
+  const [proofs, setProofs] = useState<Record<string, ProofChange>>({});
+  const [uploading, setUploading] = useState(0);
   const locked = cl.run?.status === "submitted" && !canEdit;
   const sections = useMemo(() => {
     const m = new Map<string, CL["items"]>();
@@ -97,8 +100,11 @@ function RunModal({ cl, date, venueId, canEdit, onClose }: { cl: CL; date: strin
     return [...m.entries()];
   }, [cl.items]);
   const complete = cl.items.every((i) => answers[i.id]);
-  const submit = (s: boolean) =>
-    save.mutate({ checklistId: cl.id, venueId, date, answers, submit: s }, { onSuccess: () => { toast(s ? "Checklist signed off" : "Draft saved"); onClose(); } });
+  const submit = (s: boolean) => {
+    if (uploading || save.isPending) return;
+    const proofChanges = Object.fromEntries(Object.entries(proofs).map(([id, photo]) => [id, photo?.id ?? null]));
+    save.mutate({ checklistId: cl.id, venueId, date, answers, answeredAt, proofChanges, submit: s }, { onSuccess: () => { toast(s ? "Checklist signed off" : "Draft saved"); onClose(); } });
+  };
 
   return (
     <Modal
@@ -112,14 +118,14 @@ function RunModal({ cl, date, venueId, canEdit, onClose }: { cl: CL; date: strin
           <Button variant="secondary" onClick={onClose}>Close</Button>
         ) : (
           <>
-            <Button variant="secondary" loading={save.isPending && !save.variables?.submit} onClick={() => submit(false)}>Save draft</Button>
-            <Button variant="jade" disabled={!complete} loading={save.isPending && !!save.variables?.submit} onClick={() => submit(true)} icon={<Check className="size-4" />}>Sign off</Button>
+            <Button variant="secondary" disabled={uploading > 0 || save.isPending} loading={save.isPending && !save.variables?.submit} onClick={() => submit(false)}>Save draft</Button>
+            <Button variant="jade" disabled={!complete || uploading > 0 || save.isPending} loading={save.isPending && !!save.variables?.submit} onClick={() => submit(true)} icon={<Check className="size-4" />}>Sign off</Button>
           </>
         )
       }
     >
       <div className="space-y-5">
-        <p className="text-[12px] text-mute">Proof photos are optional and stored only in this browser on this device. They aren’t uploaded or shared and may be lost if browser data is cleared.</p>
+        <p className="text-[12px] text-mute">{proofEnabled ? "Proof photos are optional. New photos are shared privately with authorised managers for 90 days. Older device-only photos stay on this device." : "Shared photo uploads are unavailable. Older device-only photos stay on this device."}</p>
         {sections.map(([sec, items]) => (
           <div key={sec}>
             <div className="mb-2 flex items-center gap-3"><span className="eyebrow">{sec}</span><span className="gold-rule" /></div>
@@ -132,9 +138,14 @@ function RunModal({ cl, date, venueId, canEdit, onClose }: { cl: CL; date: strin
                     {(["yes", "no", "na"] as Ans[]).map((a) => (
                       <button
                         key={a}
-                        disabled={locked}
-                        onClick={() => setAnswers({ ...answers, [i.id]: a })}
+                        disabled={locked || save.isPending}
+                        onClick={() => {
+                          if (answers[i.id] === a) return;
+                          setAnswers((prev) => ({ ...prev, [i.id]: a }));
+                          setAnsweredAt((prev) => ({ ...prev, [i.id]: Date.now() }));
+                        }}
                         aria-label={a}
+                        aria-pressed={answers[i.id] === a}
                         className={cn(
                           "grid size-8 place-items-center rounded-[8px] border text-[11px] font-semibold transition",
                           answers[i.id] === a
@@ -147,7 +158,14 @@ function RunModal({ cl, date, venueId, canEdit, onClose }: { cl: CL; date: strin
                     ))}
                   </div>
                   </div>
-                  <ChecklistPhoto photoKey={JSON.stringify([me.id, venueId, cl.id, date, i.id])} task={i.text} locked={locked} />
+                  <ChecklistPhoto
+                    photoKey={JSON.stringify([me.id, venueId, cl.id, date, i.id])} task={i.text}
+                    upload={proofEnabled && !locked ? { checklistId: cl.id, venueId, date, itemId: i.id } : null}
+                    saved={cl.run?.photoItems.includes(i.id) ? { runId: cl.run.id, venueId, itemId: i.id } : null}
+                    change={Object.hasOwn(proofs, i.id) ? proofs[i.id] : undefined} disabled={save.isPending}
+                    onChange={(photo) => setProofs((prev) => ({ ...prev, [i.id]: photo }))}
+                    onBusy={(busy) => setUploading((n) => n + (busy ? 1 : -1))}
+                  />
                 </div>
               ))}
             </div>
@@ -222,30 +240,48 @@ function EditModal({ cl, onClose }: { cl: CL | null; onClose: () => void }) {
 
 function History({ venueId }: { venueId: number }) {
   const q = useChecklistHistory(venueId, true);
+  const [open, setOpen] = useState<number | null>(null);
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorNote error={q.error} />;
   if (!q.data?.length) return <Card><Empty title="No history yet" /></Card>;
-  return (
-    <Card className="overflow-x-auto scroll-thin">
-      <table className="w-full min-w-[620px] text-[13px]">
-        <thead>
-          <tr className="border-b border-line text-left text-[11.5px] tracking-wide text-mute uppercase">
-            <th className="px-4 py-3 font-medium">Date</th><th className="px-3 py-3 font-medium">Checklist</th><th className="px-3 py-3 font-medium">By</th>
-            <th className="px-3 py-3 font-medium">Result</th><th className="px-3 py-3 font-medium">Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {q.data.map((r) => (
-            <tr key={r.id} className="border-b border-line/60 last:border-0">
-              <td className="px-4 py-2.5">{dayLabel(r.date)}</td>
-              <td className="px-3 py-2.5 font-medium">{r.checklist}</td>
-              <td className="px-3 py-2.5 text-mute">{r.by ?? "—"}</td>
-              <td className="tnum px-3 py-2.5"><span className="text-jade">{r.yes}✓</span>{r.no > 0 && <span className="ml-2 text-cinnabar">{r.no}✗</span>}<span className="ml-2 text-mute">/{r.total}</span></td>
-              <td className="px-3 py-2.5"><Pill tone={r.status === "submitted" ? "jade" : "amber"}>{r.status}</Pill></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Card>
-  );
+  return <>
+    <div className="space-y-2">
+      {q.data.map((r) => (
+        <Card key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+          <div className="min-w-48 flex-1">
+            <div className="text-[14px] font-semibold">{r.checklist}</div>
+            <div className="text-[12px] text-mute">{dayLabel(r.date)}{r.by ? ` · ${r.by}` : ""}{r.submittedAt ? ` · ${dateTime(r.submittedAt)}` : ""}</div>
+          </div>
+          <span className="text-[12px] text-mute">{r.yes} Yes · {r.no} No · {r.na} N/A / {r.total}</span>
+          <Pill tone={r.status === "submitted" ? "jade" : "amber"}>{r.status === "submitted" ? "Signed off" : "Draft"}</Pill>
+          {r.status === "submitted" && <Button size="sm" variant="secondary" onClick={() => setOpen(r.id)}>View details</Button>}
+        </Card>
+      ))}
+    </div>
+    {open != null && <HistoryDetail key={open} venueId={venueId} id={open} onClose={() => setOpen(null)} />}
+  </>;
+}
+
+function HistoryDetail({ venueId, id, onClose }: { venueId: number; id: number; onClose: () => void }) {
+  const q = useChecklistHistoryDetail(venueId, id);
+  const d = q.data;
+  const labels = { yes: "Yes", no: "No", na: "N/A" } as const;
+  return <Modal open wide onClose={onClose} eyebrow="Checklist history" title={d?.checklist ?? "Submission details"} footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
+    {q.isLoading && <Loading />}
+    {q.error && <ErrorNote error={q.error} />}
+    {d && <div className="space-y-3">
+      <p className="text-[13px] text-mute">{dayLabel(d.date)} · Signed off by {d.by ?? "—"} · {dateTime(d.submittedAt)}</p>
+      <ul className="space-y-2">
+        {d.items.map((i) => <li key={i.id} className="rounded-[10px] border border-line px-3 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div><div className="eyebrow">{i.section}</div><div className="text-[13px] font-medium">{i.text}</div></div>
+            <Pill tone={i.answer === "yes" ? "jade" : i.answer === "no" ? "red" : undefined}>{i.answer ? labels[i.answer] : "Not answered"}</Pill>
+          </div>
+          {i.answer && <p className="mt-1 text-[12px] text-mute">{i.answeredAt ? `Answered ${dateTime(i.answeredAt)}` : "Answer time not recorded"}</p>}
+          {i.photo === "available" && <SharedChecklistPhoto proof={{ runId: id, venueId, itemId: i.id }} task={i.text} />}
+          {i.photo === "expired" && <p className="mt-1 text-[12px] text-mute">Proof photo expired</p>}
+        </li>)}
+      </ul>
+    </div>}
+  </Modal>;
 }

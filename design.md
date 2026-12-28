@@ -68,3 +68,6 @@ Staggered fade-up on page load (motion, 40ms stagger). Path nodes pop in sequenc
 - Group Dashboard replaces its labour tile with a seven-day covers total and venue breakdown using existing sales access and venue selection. Remove the venue scorecard and give the existing revenue chart the full row.
 
 - Admin Activity Log uses the same paper history table as Work Checklists, with a stacked, readable list on narrow screens. Put it under Admin only, with filters for manager, area and Melbourne date, newest first. Use the existing typography, outline buttons and quiet status pills; keep the dashboard and other pages unchanged.
+
+- Journey Tracker uses status tabs, immediate staff search and count tiles for venue, team, position and stage, then compact staff rows. Journey Builder uses venue and position tiles above the existing editor. Keep Request Holiday’s calendar and separate viewing from approval controls. Checklist history opens submitted answers, timestamps and private photos in the existing paper modal; label legacy device-only photos separately.
+- Journey Tracker and Journey Builder show venue choices as individual, equal-height paper boxes in a responsive grid, including two columns on phones. Keep full venue names visible and leave the other drill-down levels compact.

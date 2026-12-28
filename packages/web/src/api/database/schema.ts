@@ -490,6 +490,25 @@ export const checklistRuns = sqliteTable("checklist_runs", {
   submittedAt: ts("submitted_at"),
 });
 
+export const checklistRunDetails = sqliteTable("checklist_run_details", {
+  runId: integer("run_id").primaryKey().references(() => checklistRuns.id, { onDelete: "cascade" }),
+  checklistName: text("checklist_name").notNull(),
+  items: text("items", { mode: "json" }).$type<ChecklistItem[]>().notNull(),
+  answeredAt: text("answered_at", { mode: "json" }).$type<Record<string, number>>().notNull(),
+  proofIds: text("proof_ids", { mode: "json" }).$type<Record<string, string>>().notNull(),
+});
+
+export const checklistProofUploads = sqliteTable("checklist_proof_uploads", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  venueId: integer("venue_id").notNull().references(() => venues.id, { onDelete: "cascade" }),
+  checklistId: integer("checklist_id").notNull().references(() => checklists.id, { onDelete: "cascade" }),
+  date: text("date").notNull(),
+  itemId: text("item_id").notNull(),
+  bytes: integer("bytes").notNull(),
+  createdAt: ts("created_at").notNull(),
+}, (t) => [index("checklist_proof_created_idx").on(t.createdAt)]);
+
 export const events = sqliteTable("events", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   venueId: integer("venue_id")
@@ -595,6 +614,29 @@ export const onboardingHistory = sqliteTable("onboarding_history", {
   note: text("note"),
   startedAt: ts("started_at"),
 }, (t) => [primaryKey({ columns: [t.userId, t.journeyId] }), index("onboarding_history_journey_idx").on(t.journeyId)]);
+
+export type ArchivedJourneyStep = { id: number; title: string; status: string; score: number | null; signature: string | null; reviewerNote: string | null; completedAt: number | null; modulesDone?: number; modulesTotal?: number };
+
+export const onboardingStageAttempts = sqliteTable("onboarding_stage_attempts", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  journeyId: integer("journey_id").notNull(),
+  name: text("name").notNull(),
+  stageOrder: integer("stage_order").notNull(),
+  startedAt: ts("started_at"),
+  approvedBy: text("approved_by"),
+  approvedAt: ts("approved_at"),
+  note: text("note"),
+  stepSnapshot: text("step_snapshot", { mode: "json" }).$type<ArchivedJourneyStep[]>().notNull(),
+  restartedAt: ts("restarted_at").notNull(),
+}, (t) => [index("onboarding_stage_attempt_user_idx").on(t.userId, t.journeyId, t.restartedAt)]);
+
+export const onboardingRetryModules = sqliteTable("onboarding_retry_modules", {
+  attemptId: text("attempt_id").notNull().references(() => onboardingStageAttempts.id, { onDelete: "cascade" }),
+  moduleId: integer("module_id").notNull().references(() => courseModules.id, { onDelete: "cascade" }),
+  score: integer("score"),
+  completedAt: ts("completed_at").notNull(),
+}, (t) => [primaryKey({ columns: [t.attemptId, t.moduleId] })]);
 
 export const onboardingProgress = sqliteTable(
   "onboarding_progress",

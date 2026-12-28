@@ -18,7 +18,8 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 export function LeaveForm({ item, date, onClose }: { item: LeaveItem | null; date: string; onClose: () => void }) {
   const { venues, firstVenueId } = useVenue();
   const me = useMe();
-  const approver = useCan()("leave", "edit");
+  const canEdit = useCan()("leave", "edit");
+  const approver = me.role !== "staff" && canEdit;
   const create = useCreateLeave();
   const update = useUpdateLeave();
   // Managers / admins can add leave for anyone at the venue; "" = myself.
@@ -159,8 +160,9 @@ export function LeaveForm({ item, date, onClose }: { item: LeaveItem | null; dat
 /** Read-only detail with approve / decline (approvers) or edit / cancel (owner). */
 export function LeaveDetail({ item, onClose, onEdit }: { item: LeaveItem; onClose: () => void; onEdit: () => void }) {
   const { venues } = useVenue();
-  const canApprove = useCan()("leave", "edit");
   const me = useMe();
+  const mayEdit = useCan()("leave", "edit");
+  const canApprove = me.role !== "staff" && mayEdit;
   const decide = useDecideLeave();
   const cancel = useCancelLeave();
   const [note, setNote] = useState("");
@@ -213,10 +215,10 @@ export function LeaveDetail({ item, onClose, onEdit }: { item: LeaveItem; onClos
             {plural(item.days, "day")} · {item.addedBy ? `added by ${item.addedBy}` : "requested"} {shortDate(item.createdAt)}
           </div>
         </div>
-        <div>
+        {item.reason && <div>
           <div className="mb-1 text-[11px] font-medium tracking-wide text-mute uppercase">Reason</div>
           <p className="rounded-[10px] bg-paper-2 p-3 whitespace-pre-wrap">{item.reason}</p>
-        </div>
+        </div>}
         {item.decidedBy && (item.status === "approved" || item.status === "declined") && (
           <div className="text-[12.5px] text-mute">
             {item.status === "approved" ? "Approved" : "Declined"} by <span className="font-medium text-ink">{item.decidedBy}</span>

@@ -35,7 +35,7 @@ export default function MyOnboarding() {
       </div>
     );
   }
-  return <Journey key={q.data.journey?.id} j={q.data} />;
+  return <Journey key={`${q.data.journey?.id}:${q.data.startedAt?.getTime() ?? 0}`} j={q.data} />;
 }
 
 function Journey({ j }: { j: J }) {
@@ -82,14 +82,14 @@ function Journey({ j }: { j: J }) {
         </Reveal>
         {lg ? (
           <div className="sticky top-6 self-start">
-            {selected ? <StepViewer key={selected.id} step={selected} locked={j.status === "approved"} onDone={() => {
+            {selected ? <StepViewer key={selected.id} step={selected} stageStartedAt={j.startedAt?.getTime() ?? null} locked={j.status === "approved"} onDone={() => {
               const next = steps.find((s, i) => s.id !== selected.id && s.status !== "done" && i > steps.indexOf(selected));
               if (next) setSel(next.id);
             }} /> : <Card><Empty title="Pick a step" /></Card>}
           </div>
         ) : (
           <Modal open={!!selected} onClose={() => setSel(null)} title={selected?.title ?? ""} eyebrow={selected ? TYPE[selected.type]?.label : ""} wide>
-            {selected && <StepBody key={selected.id} step={selected} locked={j.status === "approved"} onDone={() => setSel(null)} />}
+            {selected && <StepBody key={selected.id} step={selected} stageStartedAt={j.startedAt?.getTime() ?? null} locked={j.status === "approved"} onDone={() => setSel(null)} />}
           </Modal>
         )}
       </div>
@@ -211,7 +211,7 @@ function Path({ steps, currentIdx, selected, isOpen, onSelect, finished }: { ste
 }
 
 /* ───────── Step viewer ───────── */
-function StepViewer({ step, onDone, locked }: { step: Step; onDone: () => void; locked: boolean }) {
+function StepViewer({ step, onDone, locked, stageStartedAt }: { step: Step; stageStartedAt: number | null; onDone: () => void; locked: boolean }) {
   const T = TYPE[step.type] ?? TYPE.document;
   return (
     <Reveal>
@@ -228,14 +228,14 @@ function StepViewer({ step, onDone, locked }: { step: Step; onDone: () => void; 
           {step.status === "returned" && <Pill tone="red">Sent back</Pill>}
         </div>
         <div className="scroll-thin max-h-[calc(100vh-220px)] overflow-y-auto px-6 py-5">
-          <StepBody step={step} onDone={onDone} locked={locked} />
+          <StepBody step={step} stageStartedAt={stageStartedAt} onDone={onDone} locked={locked} />
         </div>
       </Card>
     </Reveal>
   );
 }
 
-function StepBody({ step, onDone, locked }: { step: Step; onDone: () => void; locked: boolean }) {
+function StepBody({ step, onDone, locked, stageStartedAt }: { step: Step; stageStartedAt: number | null; onDone: () => void; locked: boolean }) {
   const complete = useCompleteStep();
   const [answers, setAnswers] = useState<number[]>(() => (step.quiz ?? []).map(() => -1));
   const [result, setResult] = useState<{ passed: boolean; score: number | null; passMark: number } | null>(null);
@@ -245,7 +245,7 @@ function StepBody({ step, onDone, locked }: { step: Step; onDone: () => void; lo
 
   const finish = (extra: { answers?: number[]; signature?: string } = {}) =>
     complete.mutate(
-      { stepId: step.id, ...extra },
+      { stepId: step.id, stageStartedAt, ...extra },
       {
         onSuccess: (r) => {
           setResult(r);

@@ -1,15 +1,16 @@
 import { canSeeCourseAudience } from "../../shared/training-audience";
 import { z } from "zod";
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
 import {
-  onboardingAssignments, onboardingHistory, onboardingJourneys, onboardingSteps, onboardingProgress, user, profiles, userVenues,
+  onboardingAssignments, onboardingHistory, onboardingStageAttempts, onboardingRetryModules, onboardingJourneys, onboardingSteps, onboardingProgress, user, profiles, userVenues,
   milestones, staffMilestones, courses,
 } from "../database/schema";
 import { need, needAdmin, type Me } from "../lib/permissions";
-import { journeyAccess, journeyState, refreshAssignment } from "../lib/onboarding";
+import { journeyAccess, journeyState, latestStageRetry, refreshAssignment } from "../lib/onboarding";
+import { publicEmail } from "../../shared/identity";
 import { journeyPosition, matchingJourneyStages } from "../../shared/journey-position";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -72,11 +73,29 @@ async function placeStage(tx: Tx, userId: string, next: { id: number; stageOrder
       target: [onboardingHistory.userId, onboardingHistory.journeyId], set: snapshot,
     });
   }
+  const backward = !!current && next.stageOrder < current.stageOrder;
+  if (backward) {
+    const [template] = await tx.select({ name: onboardingJourneys.name }).from(onboardingJourneys).where(eq(onboardingJourneys.id, next.id));
+    const { state } = await journeyAccess(userId, next.id, tx);
+    await tx.insert(onboardingStageAttempts).values({
+      id: crypto.randomUUID(), userId, journeyId: next.id, stageOrder: next.stageOrder, name: template.name,
+      startedAt: prior?.startedAt ?? null, approvedBy: prior?.approvedBy ?? null, approvedAt: prior?.approvedAt ?? null,
+      note: prior?.note ?? null, restartedAt: new Date(),
+      stepSnapshot: state.map(({ step, status, progress, courseProgress }) => ({
+        id: step.id, title: step.title, status, score: progress?.score ?? null, signature: progress?.signature ?? null,
+        reviewerNote: progress?.reviewerNote ?? null, completedAt: progress?.completedAt?.getTime() ?? null,
+        modulesDone: courseProgress?.done, modulesTotal: courseProgress?.total,
+      })),
+    });
+    const selectedSteps = tx.select({ id: onboardingSteps.id }).from(onboardingSteps).where(eq(onboardingSteps.journeyId, next.id));
+    await tx.delete(onboardingProgress).where(and(eq(onboardingProgress.userId, userId), inArray(onboardingProgress.stepId, selectedSteps)));
+  }
+  const restored = backward ? undefined : prior;
   const stage = {
     journeyId: next.id, stageOrder: next.stageOrder, isOnboarding: next.stageOrder === 1,
-    status: prior?.approvedAt != null ? "approved" : "in_progress",
-    approvedBy: prior?.approvedBy ?? null, approvedAt: prior?.approvedAt ?? null,
-    note: prior?.note ?? null, startedAt: prior ? prior.startedAt : new Date(),
+    status: restored?.approvedAt != null ? "approved" : "in_progress",
+    approvedBy: restored?.approvedBy ?? null, approvedAt: restored?.approvedAt ?? null,
+    note: restored?.note ?? null, startedAt: restored ? restored.startedAt : new Date(),
   };
   if (current) await tx.update(onboardingAssignments).set(stage).where(currentStage(userId, current.journeyId));
   else await tx.insert(onboardingAssignments).values({ userId, ...stage });
@@ -123,45 +142,49 @@ export const onboarding = {
   }),
 
   completeStep: member
-    .input(z.object({ stepId: z.number(), answers: z.array(z.number()).optional(), signature: z.string().optional() }))
+    .input(z.object({ stepId: z.number(), stageStartedAt: z.number().int().nullable().optional(), answers: z.array(z.number()).optional(), signature: z.string().optional() }))
     .handler(async ({ context, input }) => {
       const me = context.me;
-      const [a] = await db.select().from(onboardingAssignments).where(eq(onboardingAssignments.userId, me.id));
-      const [s] = await db.select().from(onboardingSteps).where(eq(onboardingSteps.id, input.stepId));
-      if (!a || !s || s.journeyId !== a.journeyId) throw new ORPCError("NOT_FOUND");
-      if (s.courseId != null) {
-        const [course] = await db.select({ audience: courses.audience }).from(courses).where(eq(courses.id, s.courseId));
-        if (course && !canSeeCourseAudience(me.role, course.audience)) throw new ORPCError("NOT_FOUND");
-      }
-      if (a.status === "approved") throw new ORPCError("BAD_REQUEST", { message: "Journey already approved." });
-      let score: number | null = null;
-      let signature: string | null = null;
-      if (s.type === "quiz") {
-        const qs = s.quiz ?? [];
-        const ans = input.answers ?? [];
-        const right = qs.filter((q, i) => ans[i] === q.answer).length;
-        score = qs.length ? Math.round((right / qs.length) * 100) : 100;
-        if (score < s.passMark) return { passed: false, score, passMark: s.passMark, status: a.status };
-      }
-      if (s.type === "acknowledge") {
-        signature = (input.signature ?? "").trim();
-        if (signature.length < 3) throw new ORPCError("BAD_REQUEST", { message: "Type your full name to sign." });
-      }
-      if (s.type === "course") {
-        const st = (await journeyState(me.id, a.journeyId)).find((x) => x.step.id === s.id);
-        if (!st?.courseProgress?.total || st.courseProgress.done < st.courseProgress.total) {
-          throw new ORPCError("BAD_REQUEST", { message: "Finish every module of the course first." });
+      const result = await db.transaction(async (tx) => {
+        const [a] = await tx.select().from(onboardingAssignments).where(eq(onboardingAssignments.userId, me.id));
+        const [s] = await tx.select().from(onboardingSteps).where(eq(onboardingSteps.id, input.stepId));
+        if (!a || !s || s.journeyId !== a.journeyId) throw new ORPCError("NOT_FOUND");
+        if (s.courseId != null) {
+          const [course] = await tx.select({ audience: courses.audience }).from(courses).where(eq(courses.id, s.courseId));
+          if (course && !canSeeCourseAudience(me.role, course.audience)) throw new ORPCError("NOT_FOUND");
         }
-      }
-      await db
-        .insert(onboardingProgress)
-        .values({ userId: me.id, stepId: s.id, status: "done", score, signature })
-        .onConflictDoUpdate({
-          target: [onboardingProgress.userId, onboardingProgress.stepId],
-          set: { status: "done", score, signature, reviewerNote: null, completedAt: new Date() },
-        });
-      const status = await refreshAssignment(me.id, a.journeyId);
-      return { passed: true, score, passMark: s.passMark, status };
+        if (input.stageStartedAt !== undefined && input.stageStartedAt !== (a.startedAt?.getTime() ?? null)) throw staleStage();
+        if (a.status === "approved") throw new ORPCError("BAD_REQUEST", { message: "Journey already approved." });
+        let score: number | null = null;
+        let signature: string | null = null;
+        if (s.type === "quiz") {
+          const qs = s.quiz ?? [];
+          const ans = input.answers ?? [];
+          const right = qs.filter((q, i) => ans[i] === q.answer).length;
+          score = qs.length ? Math.round((right / qs.length) * 100) : 100;
+          if (score < s.passMark) return { passed: false as const, score, passMark: s.passMark, status: a.status, journeyId: a.journeyId };
+        }
+        if (s.type === "acknowledge") {
+          signature = (input.signature ?? "").trim();
+          if (signature.length < 3) throw new ORPCError("BAD_REQUEST", { message: "Type your full name to sign." });
+        }
+        if (s.type === "course") {
+          const st = (await journeyAccess(me.id, a.journeyId, tx)).state.find((x) => x.step.id === s.id);
+          if (!st?.courseProgress?.total || st.courseProgress.done < st.courseProgress.total) {
+            throw new ORPCError("BAD_REQUEST", { message: "Finish every module of the course first." });
+          }
+        }
+        await tx
+          .insert(onboardingProgress)
+          .values({ userId: me.id, stepId: s.id, status: "done", score, signature })
+          .onConflictDoUpdate({
+            target: [onboardingProgress.userId, onboardingProgress.stepId],
+            set: { status: "done", score, signature, reviewerNote: null, completedAt: new Date() },
+          });
+        return { passed: true as const, score, passMark: s.passMark, status: a.status, journeyId: a.journeyId };
+      });
+      const status = result.passed ? await refreshAssignment(me.id, result.journeyId) : result.status;
+      return { passed: result.passed, score: result.score, passMark: result.passMark, status };
     }),
 
   /* ── Manager / admin review ── */
@@ -170,7 +193,7 @@ export const onboarding = {
     need(me, "onboarding", "view");
     if (me.role === "staff") throw new ORPCError("FORBIDDEN");
     const rows = await db
-      .select({ a: onboardingAssignments, id: user.id, name: user.name, role: profiles.role, position: profiles.position, primaryVenueId: profiles.primaryVenueId, avatarColor: profiles.avatarColor, journey: onboardingJourneys.name })
+      .select({ a: onboardingAssignments, id: user.id, name: user.name, role: profiles.role, position: profiles.position, department: profiles.department, primaryVenueId: profiles.primaryVenueId, avatarColor: profiles.avatarColor, journey: onboardingJourneys.name })
       .from(profiles)
       .innerJoin(user, eq(user.id, profiles.userId))
       .leftJoin(onboardingAssignments, eq(onboardingAssignments.userId, user.id))
@@ -183,7 +206,7 @@ export const onboarding = {
       const st = r.a ? await journeyState(r.id, r.a.journeyId) : [];
       const cur = st.find((s) => s.status !== "done");
       out.push({
-        userId: r.id, name: r.name, position: r.position, primaryVenueId: r.primaryVenueId != null && me.venueIds.includes(r.primaryVenueId) ? r.primaryVenueId : null, avatarColor: r.avatarColor,
+        userId: r.id, name: r.name, position: r.position, department: r.department, primaryVenueId: r.primaryVenueId != null && me.venueIds.includes(r.primaryVenueId) ? r.primaryVenueId : null, avatarColor: r.avatarColor,
         journey: r.journey, status: r.a?.status ?? "unassigned", startedAt: r.a?.startedAt ?? null, approvedAt: r.a?.approvedAt ?? null, isOnboarding: r.a?.isOnboarding ?? false, stageOrder: r.a?.stageOrder ?? null,
         done: st.filter((s) => s.status === "done").length, total: st.length, current: cur?.step.title ?? null,
         venueIds: uv.filter((v) => v.userId === r.id).map((v) => v.venueId),
@@ -202,9 +225,16 @@ export const onboarding = {
       .from(onboardingHistory).innerJoin(onboardingJourneys, eq(onboardingHistory.journeyId, onboardingJourneys.id)).where(and(eq(onboardingHistory.userId, input.userId), isNotNull(onboardingHistory.approvedAt)));
     const [j] = a ? await db.select().from(onboardingJourneys).where(eq(onboardingJourneys.id, a.journeyId)) : [];
     const { state: st, excludedCount } = a ? await journeyAccess(input.userId, a.journeyId) : { state: [], excludedCount: 0 };
+    const attempts = await db.select().from(onboardingStageAttempts).where(eq(onboardingStageAttempts.userId, input.userId))
+      .orderBy(desc(onboardingStageAttempts.restartedAt));
+    const starter = a?.stageOrder === 1 && context.me.perms.onboarding === "edit"
+      ? st.find(({ step }) => step.type === "acknowledge" && /\bwelcome\b.*\bstarter[\s-]+kit\b/i.test(step.title)) : undefined;
+    const [contact] = starter ? await db.select({ email: user.email, position: profiles.position }).from(user)
+      .innerJoin(profiles, eq(user.id, profiles.userId)).where(eq(user.id, input.userId)) : [];
+    const previouslyUnlocked = attempts.some((x) => x.journeyId === a?.journeyId && x.approvedAt != null);
     return {
-      excludedCount,
-      user: u, journey: j ?? null, status: a?.status ?? "unassigned", stageOrder: a?.stageOrder ?? null, unlocksStaff: u.role === "staff" && !!a?.isOnboarding, note: a?.note ?? null,
+      excludedCount, attempts, starter: starter && contact ? { stepId: starter.step.id, email: publicEmail(contact.email) ?? "", position: contact.position } : null,
+      user: u, journey: j ?? null, status: a?.status ?? "unassigned", stageOrder: a?.stageOrder ?? null, unlocksStaff: u.role === "staff" && !!a?.isOnboarding && !previouslyUnlocked, note: a?.note ?? null,
       next: await nextJourney(db, input.userId, a), history: history.sort((x, y) => x.stageOrder - y.stageOrder),
       steps: st.map((s) => ({ id: s.step.id, title: s.step.title, type: s.step.type, status: s.status, score: s.progress?.score ?? null, signature: s.progress?.signature ?? null, completedAt: s.progress?.completedAt ?? null, reviewerNote: s.progress?.reviewerNote ?? null, courseProgress: s.courseProgress })),
     };
@@ -247,7 +277,12 @@ export const onboarding = {
         .where(currentFor(input.userId));
       const approved = await tx.select({ id: onboardingHistory.journeyId }).from(onboardingHistory)
         .where(and(eq(onboardingHistory.userId, input.userId), isNotNull(onboardingHistory.approvedAt)));
-      return { current: current ?? null, stages: stages.map((s) => ({ ...s, approved: approved.some((a) => a.id === s.id) || (current?.id === s.id && current.status === "approved") })) };
+      const oldApproved = await tx.select({ id: onboardingStageAttempts.journeyId }).from(onboardingStageAttempts)
+        .where(and(eq(onboardingStageAttempts.userId, input.userId), isNotNull(onboardingStageAttempts.approvedAt)));
+      return { current: current ?? null, stages: stages.map((s) => ({ ...s,
+        keepsAccess: oldApproved.some((a) => a.id === s.id) || approved.some((a) => a.id === s.id),
+        approved: approved.some((a) => a.id === s.id) || (current?.id === s.id && current.status === "approved"),
+      })) };
     });
   }),
 
@@ -303,6 +338,8 @@ export const onboarding = {
       if (!a || a.status === "approved") throw staleStage();
       const ids = tx.select({ id: onboardingSteps.id }).from(onboardingSteps).where(eq(onboardingSteps.journeyId, input.journeyId));
       await tx.delete(onboardingProgress).where(and(eq(onboardingProgress.userId, input.userId), inArray(onboardingProgress.stepId, ids)));
+      const retry = await latestStageRetry(input.userId, input.journeyId, tx);
+      if (retry) await tx.delete(onboardingRetryModules).where(eq(onboardingRetryModules.attemptId, retry));
       await tx.update(onboardingAssignments).set({ status: "in_progress", startedAt: new Date() }).where(currentStage(input.userId, input.journeyId));
     });
     return { ok: true };

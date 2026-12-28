@@ -3,7 +3,7 @@ import { useLocation, useSearch } from "wouter";
 import { AlertTriangle, Check, ChevronLeft, ChevronRight, Palmtree, Plus } from "lucide-react";
 import { useDecideLeave, useLeaveList, useLeaveRange, useLeaveRequest } from "@/queries/leave";
 import { useVenue } from "@/lib/venue";
-import { useCan } from "@/lib/me";
+import { useCan, useMe } from "@/lib/me";
 import { addDays, dayLabel, todayISO, weekStart } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { toast } from "@/lib/toast";
@@ -28,12 +28,13 @@ type Open = { kind: "form"; item: LeaveItem | null; date: string } | { kind: "da
 
 export default function Leave() {
   const can = useCan();
-  const approver = can("leave", "edit");
+  const teamView = useMe().role !== "staff" && can("leave", "view");
+  const approver = teamView && can("leave", "edit");
   const { venueId } = useVenue();
-  const scope = approver ? venueId : null;
+  const scope = teamView ? venueId : null;
   const today = todayISO();
   const [month, setMonth] = useState(monthStart(today));
-  const [view, setView] = useState<"month" | "list">(() => (window.innerWidth < 768 ? "list" : "month"));
+  const [view, setView] = useState<"month" | "list">(() => (window.innerWidth < 768 && !teamView ? "list" : "month"));
   const gridStart = weekStart(month);
   const gridEnd = addDays(gridStart, 41);
   const range = useLeaveRange(scope, gridStart, gridEnd);
@@ -77,10 +78,10 @@ export default function Leave() {
       <PageHeader
         eyebrow="People"
         title="Request Holiday"
-        subtitle={approver ? "Leave requests from your team — approve, decline, plan cover, or add leave for a staff member." : "Ask for time off. Your manager approves every request."}
+        subtitle={approver ? "Leave requests from your team — approve, decline, plan cover, or add leave for a staff member." : teamView ? "See pending and approved leave at your venues. You can still request your own holiday." : "Ask for time off. Your manager approves every request."}
         actions={
           <>
-            {approver && <VenueTabs allowAll />}
+            {teamView && <VenueTabs allowAll />}
             <Button icon={<Plus className="size-4" />} onClick={() => newRequest()}>Request holiday</Button>
           </>
         }
@@ -108,7 +109,7 @@ export default function Leave() {
             <Button size="sm" variant="ghost" onClick={() => setMonth(monthStart(today))}>Today</Button>
           </div>
         ) : (
-          <div className="font-display text-[24px] font-semibold">{approver ? "Team requests" : "My requests"}</div>
+          <div className="font-display text-[24px] font-semibold">{teamView ? "Team requests" : "My requests"}</div>
         )}
         <Tabs value={view} onChange={setView} items={[{ value: "month", label: "Calendar" }, { value: "list", label: "List" }]} />
       </div>
@@ -139,7 +140,7 @@ export default function Leave() {
                         </div>
                         <div className="space-y-1">
                           {dl.slice(0, 3).map((r) => (
-                            <Chip key={r.id} r={r} label={approver ? shortName(r.name) : r.typeLabel} onClick={() => setDetailId(r.id)} />
+                            <Chip key={r.id} r={r} label={teamView ? shortName(r.name) : r.typeLabel} onClick={() => setDetailId(r.id)} />
                           ))}
                           {dl.length > 3 && (
                             <button onClick={() => setOpen({ kind: "day", date: d })} className="px-1 text-[10.5px] font-medium text-mute hover:text-ink">
@@ -176,16 +177,16 @@ export default function Leave() {
               <Card>
                 <Empty
                   icon={<Palmtree className="size-5" />}
-                  title={approver ? "No leave requests yet" : "No requests yet"}
-                  body={approver ? "When your team asks for time off it shows up here for approval." : "Planning a break? Send a request and your manager will approve it."}
+                  title={teamView ? "No leave requests yet" : "No requests yet"}
+                  body={teamView ? "Pending and approved team leave appears here." : "Planning a break? Send a request and your manager will approve it."}
                   action={<Button icon={<Plus className="size-4" />} onClick={() => newRequest()}>Request holiday</Button>}
                 />
               </Card>
             ) : (
               <div className="space-y-6">
-                <Section title="Awaiting approval" rows={pending} approver={approver} onOpen={setDetailId} />
-                <Section title="Upcoming" rows={upcoming} approver={approver} onOpen={setDetailId} />
-                <Section title="Past & closed" rows={closed} approver={approver} onOpen={setDetailId} />
+                <Section title="Awaiting approval" rows={pending} approver={teamView} onOpen={setDetailId} />
+                <Section title="Upcoming" rows={upcoming} approver={teamView} onOpen={setDetailId} />
+                <Section title="Past & closed" rows={closed} approver={teamView} onOpen={setDetailId} />
               </div>
             ))}
         </>

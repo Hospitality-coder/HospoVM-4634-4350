@@ -4,10 +4,10 @@ import { and, eq, inArray } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { member } from "../middleware/auth";
 import { db } from "../database";
-import { courses, hiddenCourses, courseModules, moduleCompletions, courseAssignments, certifications, user, profiles, userVenues, onboardingSteps, attachments } from "../database/schema";
+import { courses, hiddenCourses, courseModules, moduleCompletions, courseAssignments, certifications, user, profiles, userVenues, onboardingSteps, onboardingAssignments, onboardingRetryModules, attachments } from "../database/schema";
 import { need, can, scopeVenues, type Me } from "../lib/permissions";
 import { today, addDays } from "../lib/dates";
-import { refreshAssignment } from "../lib/onboarding";
+import { latestStageRetry, refreshAssignment } from "../lib/onboarding";
 import { sendPush } from "../lib/push";
 import { attachmentInput, validate, setAttachments, loadAttachments, deleteAttachments, attachmentKeys } from "../lib/attachments";
 import { coursePdfChange, storeCoursePdf } from "../lib/course-pdf";
@@ -103,6 +103,12 @@ function discardCoursePdfs(files: { key: string }[]) {
 
 const quizZ = z.array(z.object({ q: z.string(), options: z.array(z.string()).min(2), answer: z.number() })).nullish();
 
+async function retryForCourse(userId: string, courseId: number) {
+  const [a] = await db.select().from(onboardingAssignments).where(eq(onboardingAssignments.userId, userId));
+  if (!a || !(await db.$count(onboardingSteps, and(eq(onboardingSteps.journeyId, a.journeyId), eq(onboardingSteps.courseId, courseId))))) return null;
+  return latestStageRetry(userId, a.journeyId);
+}
+
 export const training = {
   courses: member.handler(async ({ context }) => {
     const me = context.me;
@@ -131,17 +137,19 @@ export const training = {
       });
   }),
 
-  course: member.input(z.object({ id: z.number() })).handler(async ({ context, input }) => {
+  course: member.input(z.object({ id: z.number(), fromOnboarding: z.boolean().optional() })).handler(async ({ context, input }) => {
     const c = await needCourse(context.me, input.id);
     const mods = (await db.select().from(courseModules).where(eq(courseModules.courseId, c.id))).sort((a, b) => a.sortOrder - b.sortOrder);
-    const done = await db.select().from(moduleCompletions).where(eq(moduleCompletions.userId, context.me.id));
+    const retryAttempt = input.fromOnboarding ? await retryForCourse(context.me.id, c.id) : null;
+    const done = retryAttempt ? await db.select().from(onboardingRetryModules).where(eq(onboardingRetryModules.attemptId, retryAttempt))
+      : await db.select().from(moduleCompletions).where(eq(moduleCompletions.userId, context.me.id));
     const editor = can(context.me, "training", "edit") && (c.venueId == null || context.me.venueIds.includes(c.venueId));
     const pdfRows = mods.length && await canReadCoursePdf(context.me, c) ? await db.select({ id: attachments.id, moduleId: attachments.ownerId, name: attachments.name })
       .from(attachments).where(and(eq(attachments.ownerType, "course_module"), inArray(attachments.ownerId, mods.map((m) => m.id)))) : [];
     const pdfs = new Map(pdfRows.map((pdf) => [pdf.moduleId, { name: pdf.name ?? "Course PDF", url: `/api/training/modules/${pdf.moduleId}/pdf/${pdf.id}` }]));
     return {
       ...c,
-      canEdit: editor,
+      canEdit: editor, retryAttempt,
       modules: mods.map((m) => ({
         ...m,
         pdf: pdfs.get(m.id) ?? null,
@@ -154,11 +162,13 @@ export const training = {
   }),
 
   completeModule: member
-    .input(z.object({ moduleId: z.number(), answers: z.array(z.number()).optional() }))
+    .input(z.object({ moduleId: z.number(), answers: z.array(z.number()).optional(), retryAttempt: z.string().uuid().optional() }))
     .handler(async ({ context, input }) => {
       const [m] = await db.select().from(courseModules).where(eq(courseModules.id, input.moduleId));
       if (!m) throw new ORPCError("NOT_FOUND");
       await needCourse(context.me, m.courseId);
+      const retry = input.retryAttempt ? await retryForCourse(context.me.id, m.courseId) : null;
+      if (input.retryAttempt && retry !== input.retryAttempt) throw new ORPCError("CONFLICT", { message: "This journey changed. Reopen the course from My Journey." });
       let score: number | null = null;
       if (m.quiz?.length) {
         const a = input.answers ?? [];
@@ -166,7 +176,11 @@ export const training = {
         score = Math.round((right / m.quiz.length) * 100);
         if (score < 80) return { passed: false, score, correct: m.quiz.map((q) => q.answer) };
       }
-      await db
+      if (retry) {
+        const completedAt = new Date();
+        await db.insert(onboardingRetryModules).values({ attemptId: retry, moduleId: m.id, score, completedAt })
+          .onConflictDoUpdate({ target: [onboardingRetryModules.attemptId, onboardingRetryModules.moduleId], set: { score, completedAt } });
+      } else await db
         .insert(moduleCompletions)
         .values({ userId: context.me.id, moduleId: m.id, score })
         .onConflictDoUpdate({ target: [moduleCompletions.userId, moduleCompletions.moduleId], set: { score, completedAt: new Date() } });

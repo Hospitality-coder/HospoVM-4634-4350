@@ -19,9 +19,9 @@ const BUCKET = () => process.env.S3_BUCKET ?? "";
 export const publicUrl = (key: string) => `https://${BUCKET()}.t3.tigrisfiles.io/${key}`;
 
 /** Presigned PUT. Public files carry the public-read ACL; private files carry none. */
-export async function presignPut(key: string, contentType: string, size: number, isPublic: boolean) {
+export async function presignPut(key: string, contentType: string, size: number, isPublic: boolean, bucket = BUCKET()) {
   const cmd = new PutObjectCommand({
-    Bucket: BUCKET(),
+    Bucket: bucket,
     Key: key,
     ContentType: contentType,
     ContentLength: size,
@@ -34,9 +34,9 @@ export async function presignPut(key: string, contentType: string, size: number,
 }
 
 /** Short-lived link to a private file. Never store it — create one on each read. */
-export async function presignGet(key: string, filename?: string | null, options?: { expiresIn: number; cacheControl: string; download?: boolean }) {
+export async function presignGet(key: string, filename?: string | null, options?: { expiresIn: number; cacheControl: string; download?: boolean; bucket?: string }) {
   const cmd = new GetObjectCommand({
-    Bucket: BUCKET(),
+    Bucket: options?.bucket ?? BUCKET(),
     Key: key,
     ResponseCacheControl: options?.cacheControl,
     ...(filename ? { ResponseContentDisposition: `${options?.download ? "attachment" : "inline"}; filename="${filename.replace(/[^\w.\- ]/g, "_")}"` } : {}),
@@ -45,9 +45,9 @@ export async function presignGet(key: string, filename?: string | null, options?
 }
 
 /** Size of an uploaded object, or null if it isn't there. */
-export async function objectSize(key: string): Promise<number | null> {
+export async function objectSize(key: string, bucket = BUCKET()): Promise<number | null> {
   try {
-    const r = await s3.send(new HeadObjectCommand({ Bucket: BUCKET(), Key: key }));
+    const r = await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
     return r.ContentLength ?? 0;
   } catch {
     return null;

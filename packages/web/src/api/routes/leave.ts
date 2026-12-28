@@ -31,7 +31,11 @@ const requestZ = z
 
 type Row = typeof lr.$inferSelect;
 
-const isApprover = (me: Me) => can(me, "leave", "edit");
+const canViewTeam = (me: Me) => me.role !== "staff" && can(me, "leave", "view");
+const isApprover = (me: Me) => canViewTeam(me) && can(me, "leave", "edit");
+function needApprover(me: Me) {
+  if (!isApprover(me)) throw new ORPCError("FORBIDDEN", { message: "Only managers with Edit access can manage team leave." });
+}
 const first = (name: string) => name.split(" ")[0];
 const fmt = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-AU", { day: "numeric", month: "short", timeZone: "UTC" });
 const span = (a: string, b: string) => (a === b ? fmt(a) : `${fmt(a)} – ${fmt(b)}`);
@@ -52,6 +56,7 @@ async function approversFor(venueId: number, except: string) {
     .filter((p) => {
       if (p.userId === except) return false;
       if (p.role === "admin") return true;
+      if (p.role !== "manager") return false;
       const role = p.role as Exclude<Role, "admin">;
       const lvl = ovMap.get(p.userId) ?? defaults[role]?.leave ?? DEFAULT_ROLE_LEVELS[role]?.leave ?? "none";
       return lvl === "edit";
@@ -106,13 +111,13 @@ async function present(me: Me, rows: Row[]) {
         startDate: r.startDate,
         endDate: r.endDate,
         days: leaveDays(r.startDate, r.endDate),
-        reason: r.reason,
+        reason: manage ? r.reason : "",
         status: r.status as "pending" | "approved" | "declined" | "cancelled",
         decidedBy: r.decidedBy ? (pm.get(r.decidedBy)?.name ?? "A manager") : null,
         decidedAt: r.decidedAt,
-        decisionNote: r.decisionNote,
+        decisionNote: manage ? r.decisionNote : null,
         createdAt: r.createdAt,
-        addedBy: addedBy ? (addedBy === me.id ? "you" : (pm.get(addedBy)?.name ?? "A manager")) : null,
+        addedBy: manage && addedBy ? (addedBy === me.id ? "you" : (pm.get(addedBy)?.name ?? "A manager")) : null,
         mine,
         canEdit: manage && r.status === "pending",
         canCancel: manage && (r.status === "pending" || (r.status === "approved" && r.endDate >= t)),
@@ -122,11 +127,12 @@ async function present(me: Me, rows: Row[]) {
     });
 }
 
-/** Requests the user may see: approvers see their venues (plus their own), everyone else only their own. */
+/** View-only managers see pending/approved team leave, without reasons or decision notes. */
 function visible(me: Me, venueId: number | null | undefined) {
-  if (!isApprover(me)) return eq(lr.userId, me.id);
+  if (!canViewTeam(me)) return eq(lr.userId, me.id);
   const ids = scopeVenues(me, venueId ?? null);
-  return or(inArray(lr.venueId, ids.length ? ids : [-1]), eq(lr.userId, me.id));
+  const team = and(inArray(lr.venueId, ids.length ? ids : [-1]), isApprover(me) ? undefined : inArray(lr.status, ["pending", "approved"]));
+  return or(team, eq(lr.userId, me.id));
 }
 
 /** Checks the caller may act on someone else's request (approver at that venue). */
@@ -201,7 +207,7 @@ export const leave = {
   /** Active team at a venue — the "Staff member" picker when a manager adds leave for someone. */
   staff: member.input(z.object({ venueId: z.number() })).handler(async ({ context, input }) => {
     const me = context.me;
-    need(me, "leave", "edit");
+    needApprover(me);
     scopeVenues(me, input.venueId);
     const rows = await db
       .select({ id: user.id, name: user.name, position: profiles.position })
@@ -291,7 +297,7 @@ export const leave = {
     .input(z.object({ id: z.number(), decision: z.enum(["approved", "declined"]), note: z.string().trim().max(500).nullish() }))
     .handler(async ({ context, input }) => {
       const me = context.me;
-      need(me, "leave", "edit");
+      needApprover(me);
       const cur = await load(input.id);
       scopeVenues(me, cur.venueId);
       if (cur.userId === me.id && me.role !== "admin") {

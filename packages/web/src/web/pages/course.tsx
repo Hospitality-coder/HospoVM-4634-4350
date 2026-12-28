@@ -26,13 +26,13 @@ export default function CoursePlayer() {
           <ArrowLeft className="size-4" aria-hidden="true" /> {fromOnboarding ? "Back to My Journey" : "Back to Training Academy"}
         </Link>
       </div>
-      <CourseContent key={id} id={id} fromOnboarding={fromOnboarding} />
+      <CourseContent key={`${id}:${fromOnboarding}`} id={id} fromOnboarding={fromOnboarding} />
     </div>
   );
 }
 
 function CourseContent({ id, fromOnboarding }: { id: string; fromOnboarding: boolean }) {
-  const q = useCourse(Number(id));
+  const q = useCourse(Number(id), fromOnboarding);
   const [file, setFile] = useState<CourseDocument | null>(null);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [editing, setEditing] = useState<Mod | "new" | null>(null);
@@ -119,7 +119,7 @@ function CourseContent({ id, fromOnboarding }: { id: string; fromOnboarding: boo
                 <Prose text={active.content} onOpenCourseDocument={setFile} />
                 <CourseTextPreviews key={active.id} text={active.content} resourceUrl={active.videoUrl} onOpen={setFile} />
               </>}
-              <ModuleAction key={active.id} mod={active} onNext={() => mods[idx + 1] && setActiveId(mods[idx + 1].id)} hasNext={!!mods[idx + 1]} />
+              <ModuleAction key={`${active.id}:${c.retryAttempt}`} mod={active} retryAttempt={c.retryAttempt} onNext={() => mods[idx + 1] && setActiveId(mods[idx + 1].id)} hasNext={!!mods[idx + 1]} />
             </Card>
           ) : (
             <Card className="p-10 text-center text-[13px] text-mute">{c.canEdit ? "Add the first module to get started." : "This course has no modules yet."}</Card>
@@ -132,7 +132,7 @@ function CourseContent({ id, fromOnboarding }: { id: string; fromOnboarding: boo
   );
 }
 
-function ModuleAction({ mod, onNext, hasNext }: { mod: Mod; onNext: () => void; hasNext: boolean }) {
+function ModuleAction({ mod, onNext, hasNext, retryAttempt }: { mod: Mod; onNext: () => void; hasNext: boolean; retryAttempt: string | null }) {
   const complete = useCompleteModule();
   const [answers, setAnswers] = useState<number[]>([]);
   const [result, setResult] = useState<{ passed: boolean; score: number | null; correct: number[] | null } | null>(null);
@@ -140,7 +140,7 @@ function ModuleAction({ mod, onNext, hasNext }: { mod: Mod; onNext: () => void; 
 
   const submit = () =>
     complete.mutate(
-      { moduleId: mod.id, answers: quiz.length ? answers : undefined },
+      { moduleId: mod.id, retryAttempt: retryAttempt ?? undefined, answers: quiz.length ? answers : undefined },
       { onSuccess: (r) => { setResult(r); if (r.passed && !quiz.length && hasNext) onNext(); } },
     );
 
