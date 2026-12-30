@@ -1,3 +1,4 @@
+import { profileTeam } from "../../shared/teams";
 import { canSeeCourseAudience } from "../../shared/training-audience";
 import { z } from "zod";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
@@ -210,7 +211,7 @@ export const onboarding = {
     need(me, "onboarding", "view");
     if (me.role === "staff") throw new ORPCError("FORBIDDEN");
     const rows = await db
-      .select({ a: onboardingAssignments, id: user.id, name: user.name, role: profiles.role, position: profiles.position, department: profiles.department, primaryVenueId: profiles.primaryVenueId, avatarColor: profiles.avatarColor, journey: onboardingJourneys.name })
+      .select({ a: onboardingAssignments, id: user.id, name: user.name, role: profiles.role, position: profiles.position, department: profiles.department, team: profiles.team, primaryVenueId: profiles.primaryVenueId, avatarColor: profiles.avatarColor, journey: onboardingJourneys.name })
       .from(profiles)
       .innerJoin(user, eq(user.id, profiles.userId))
       .leftJoin(onboardingAssignments, eq(onboardingAssignments.userId, user.id))
@@ -223,7 +224,7 @@ export const onboarding = {
       const st = r.a ? await journeyState(r.id, r.a.journeyId) : [];
       const cur = st.find((s) => s.status !== "done");
       out.push({
-        userId: r.id, name: r.name, position: r.position, department: r.department, primaryVenueId: r.primaryVenueId != null && me.venueIds.includes(r.primaryVenueId) ? r.primaryVenueId : null, avatarColor: r.avatarColor,
+        userId: r.id, name: r.name, position: r.position, department: r.department, team: profileTeam(r.team, r.department), primaryVenueId: r.primaryVenueId != null && me.venueIds.includes(r.primaryVenueId) ? r.primaryVenueId : null, avatarColor: r.avatarColor,
         journey: r.journey, status: r.a?.status ?? "unassigned", startedAt: r.a?.startedAt ?? null, approvedAt: r.a?.approvedAt ?? null, isOnboarding: r.a?.isOnboarding ?? false, stageOrder: r.a?.stageOrder ?? null,
         done: st.filter((s) => s.status === "done").length, total: st.length, current: cur?.step.title ?? null,
         venueIds: uv.filter((v) => v.userId === r.id).map((v) => v.venueId),

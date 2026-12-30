@@ -11,6 +11,9 @@ const config: S3ClientConfig = {
   },
 };
 export const s3 = new S3Client(config);
+export const rosterPdfStorage = process.env.ROSTER_PDF_S3_ENDPOINT
+  ? new S3Client({ ...config, endpoint: process.env.ROSTER_PDF_S3_ENDPOINT, forcePathStyle: true })
+  : s3;
 // The browser provides the body after signing. Do not sign a checksum for an empty body.
 const directUpload = new S3Client({ ...config, requestChecksumCalculation: "WHEN_REQUIRED" });
 

@@ -4,7 +4,7 @@ export const journeyFileKind = (type: JourneyFileType) => type.startsWith("video
 export const journeyFileLimit = (type: JourneyFileType) => (journeyFileKind(type) === "Video" ? 100 : 20) * 1024 ** 2;
 export const isJourneyFileType = (type: string): type is JourneyFileType => (JOURNEY_FILE_TYPES as readonly string[]).includes(type);
 
-export type JourneyFile = { kind: "file"; id: string; label: string; filename: string; contentType: JourneyFileType; bytes: number };
+export type JourneyFile = { kind: "file"; id: string; label: string; filename: string; contentType: JourneyFileType; bytes: number; purpose?: "step-video" };
 export type JourneyLink = { label: string; url: string };
 export type JourneyResource = JourneyLink | JourneyFile;
 export type JourneyQuestion = { q: string; options: string[]; answer?: number; answers?: number[] };

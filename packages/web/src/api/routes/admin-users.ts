@@ -1,3 +1,5 @@
+import { PROFILE_TEAMS } from "../../shared/teams";
+import { teamViewsEnabled } from "../lib/team-views";
 import { z } from "zod";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
@@ -53,6 +55,7 @@ const profileFields = {
   role: roleZ,
   position: z.string().min(1),
   department: z.string().min(1),
+  team: z.enum(PROFILE_TEAMS).optional(),
   hourlyRate: z.number().min(0).optional(),
   employmentType: z.string().optional(),
   startDate: z.string().nullish(),
@@ -130,6 +133,7 @@ export const adminUsers = {
       try {
         await db.insert(profiles).values({
           userId: id, role: input.role, position: input.position, department: input.department,
+          team: teamViewsEnabled() ? input.team : undefined,
           hourlyRate: input.hourlyRate ?? 30, employmentType: input.employmentType ?? "Casual",
           startDate: input.startDate ?? null, primaryVenueId: input.venueIds[0] ?? null,
           avatarColor: COLORS[Math.floor(Math.random() * COLORS.length)], mustChangePassword: requireChange,
@@ -160,6 +164,7 @@ export const adminUsers = {
         .update(profiles)
         .set({
           role: input.role, position: input.position, department: input.department,
+          ...(teamViewsEnabled() && input.team ? { team: input.team } : {}),
           ...(input.hourlyRate !== undefined ? { hourlyRate: input.hourlyRate } : {}),
           ...(input.employmentType ? { employmentType: input.employmentType } : {}),
           startDate: input.startDate ?? null, primaryVenueId: input.venueIds[0] ?? null,

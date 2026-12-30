@@ -23,7 +23,7 @@ type EditableResource = JourneyLink | (JourneyFile & { receipt?: string });
 
 const TYPES: Record<StepType, { icon: typeof FileText; label: string; hint: string }> = {
   document: { icon: FileText, label: "Document", hint: "Something to read — policies, menus, house rules." },
-  video: { icon: PlayCircle, label: "Video", hint: "YouTube, Vimeo, Loom or a direct .mp4 link." },
+  video: { icon: PlayCircle, label: "Video", hint: "Paste a video link or upload a private MP4." },
   course: { icon: GraduationCap, label: "Course", hint: "Links to a Training course. Completes when the course is passed." },
   quiz: { icon: HelpCircle, label: "Quiz", hint: "Multiple choice. Staff must reach the pass mark." },
   acknowledge: { icon: PenLine, label: "Acknowledge & sign", hint: "Staff tick to agree and type their full name as a signature." },
@@ -292,9 +292,11 @@ function StepModal({ journeyId, s, onClose }: { journeyId: number; s: S | null; 
 
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
-  async function attach(file: File) {
+  const stepVideo = links.find((l) => "kind" in l && l.purpose === "step-video");
+  async function attach(file: File, mainVideo = false) {
     setUploadError("");
-    const mime = file.type || (/\.heic$/i.test(file.name) ? "image/heic" : /\.heif$/i.test(file.name) ? "image/heif" : "");
+    const mime = file.type || (mainVideo && /\.mp4$/i.test(file.name) ? "video/mp4" : /\.heic$/i.test(file.name) ? "image/heic" : /\.heif$/i.test(file.name) ? "image/heif" : "");
+    if (mainVideo && (mime !== "video/mp4" || !/\.mp4$/i.test(file.name))) { setUploadError("Choose an MP4 video."); return; }
     if (!isJourneyFileType(mime)) { setUploadError("Choose a supported photo, PDF, MP4, WebM or MOV file."); return; }
     if (!file.size || file.size > journeyFileLimit(mime)) { setUploadError(`${journeyFileKind(mime)} files must be non-empty and no larger than ${journeyFileLimit(mime) / 1024 ** 2} MB.`); return; }
     setUploading(true);
@@ -303,14 +305,14 @@ function StepModal({ journeyId, s, onClose }: { journeyId: number; s: S | null; 
       const ticket = await client.onboardingAdmin.resourceUpload({ journeyId, ...metadata });
       const response = await fetch(ticket.url, { method: "PUT", body: file, headers: { "Content-Type": mime }, credentials: "omit", referrerPolicy: "no-referrer" });
       if (!response.ok) throw new Error("Upload failed. Check your connection and try again.");
-      setLinks((current) => [...current, { kind: "file", id: ticket.id, receipt: ticket.receipt, label: file.name, ...metadata }]);
+      setLinks((current) => [...current.filter((l) => !mainVideo || !("kind" in l && l.purpose === "step-video")), { kind: "file", id: ticket.id, receipt: ticket.receipt, label: file.name, ...metadata, ...(mainVideo ? { purpose: "step-video" as const } : {}) }]);
     } catch (e) { setUploadError(errMsg(e)); }
     finally { setUploading(false); }
   }
 
-  const cleanLinks = links.filter((l) => !("url" in l) || l.label.trim() && l.url.trim()).map((l) => ({ ...l, label: l.label.trim(), ...("url" in l ? { url: l.url.trim() } : {}) }));
+  const cleanLinks = links.map((l) => "kind" in l && type !== "video" ? { ...l, purpose: undefined } : l).filter((l) => !("url" in l) || l.label.trim() && l.url.trim()).map((l) => ({ ...l, label: l.label.trim(), ...("url" in l ? { url: l.url.trim() } : {}) }));
   const quizOk = type !== "quiz" || (quiz.length > 0 && quiz.every((x) => x.q.trim() && x.options.filter((o) => o.trim()).length >= 2 && x.answers.length > 0 && x.answers.every((i) => x.options[i]?.trim())));
-  const valid = title.trim() && (type !== "video" || videoUrl.trim()) && (type !== "course" || courseId) && quizOk && cleanLinks.every((l) => l.label) && !uploading;
+  const valid = title.trim() && (type !== "video" || videoUrl.trim() || stepVideo) && (type !== "course" || courseId) && quizOk && cleanLinks.every((l) => l.label) && !uploading;
 
   const submit = () =>
     save.mutate(
@@ -365,7 +367,17 @@ function StepModal({ journeyId, s, onClose }: { journeyId: number; s: S | null; 
         <Field label={type === "acknowledge" ? "Statement they agree to" : "Content"} hint="Plain text. Blank lines start a new paragraph.">
           <Textarea rows={type === "document" || type === "acknowledge" ? 7 : 3} value={body} onChange={(e) => setBody(e.target.value)} />
         </Field>
-        {type === "video" && <Field label="Video URL"><Input value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="https://youtube.com/watch?v=…" /></Field>}
+        {type === "video" && <div className="space-y-2 rounded-[12px] border border-line bg-paper-2/40 p-3">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+            <Field label="Video URL" className="min-w-0 flex-1"><Input value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="https://youtube.com/watch?v=…" /></Field>
+            <label className="relative inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-2 self-start rounded-[10px] border border-line bg-card px-3 text-[12px] font-semibold focus-within:ring-2 focus-within:ring-gold sm:self-end">
+              <Upload className="size-3.5" /> {uploading ? "Uploading…" : stepVideo ? "Replace MP4" : "Upload MP4"}
+              <input className="sr-only" type="file" aria-label={stepVideo ? "Replace MP4" : "Upload MP4"} accept="video/mp4,.mp4" disabled={uploading || save.isPending} onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) void attach(file, true); }} />
+            </label>
+          </div>
+          <p className="text-[12px] text-mute">Use a link for longer videos, or upload an MP4 up to 100 MB to private storage. Both appear if you add both.</p>
+          {stepVideo && <div className="flex items-center gap-2 rounded-[8px] bg-card px-2.5 py-1 text-[12px]"><PlayCircle className="size-4 shrink-0 text-gold" /><span className="min-w-0 flex-1 break-all">{stepVideo.label}</span><IconBtn label="Remove MP4" onClick={() => setLinks(links.filter((l) => l !== stepVideo))}><X className="size-3.5" /></IconBtn></div>}
+        </div>}
         {type === "course" && (
           <Field label="Training course" hint="Management courses are skipped for staff. Use them only for steps meant for managers and admins.">
             {courses.isLoading ? <Loading /> : (
@@ -382,14 +394,14 @@ function StepModal({ journeyId, s, onClose }: { journeyId: number; s: S | null; 
           <div className="mb-2 flex items-center gap-3"><span className="eyebrow">Extra links</span><span className="gold-rule" /></div>
           <p className="mb-2 text-[12px] text-mute">Optional resources. Photos and PDFs up to 20 MB; videos up to 100 MB. Uploaded files are private to assigned learners and admins.</p>
           <div className="space-y-2">
-            {links.map((l, i) => (
+            {links.map((l, i) => (type === "video" && l === stepVideo ? null : (
               <div key={"kind" in l ? l.id : i} className="flex items-center gap-2">
                 <Input aria-label={"url" in l ? "Link label" : "File label"} value={l.label} onChange={(e) => setLinks(links.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} placeholder="Label" className={"url" in l ? "w-1/3" : "w-1/2"} />
                 {"url" in l ? <Input aria-label="Extra link URL" value={l.url} onChange={(e) => setLinks(links.map((x, j) => (j === i && "url" in x ? { ...x, url: e.target.value } : x)))} placeholder="https://drive.google.com/…" />
                   : <span title={l.filename} className="min-w-0 flex-1 truncate text-[12px] text-mute">{journeyFileKind(l.contentType)} · {l.filename}</span>}
                 <IconBtn label={"url" in l ? "Remove link" : "Remove file"} onClick={() => setLinks(links.filter((_, j) => j !== i))}><X className="size-3.5" /></IconBtn>
               </div>
-            ))}
+            )))}
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="secondary" icon={<Link2 className="size-3.5" />} onClick={() => setLinks([...links, { label: "", url: "" }])}>Add link</Button>
               <label className="relative inline-flex h-8 cursor-pointer items-center gap-2 rounded-[10px] border border-line px-3 text-[12px] font-medium focus-within:ring-2 focus-within:ring-gold">

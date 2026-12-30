@@ -20,3 +20,5 @@ export const useImportScanStatus = (jobId: string | null) => useQuery({
   retry: false,
   refetchInterval: (q) => !q.state.error && (!q.state.data || q.state.data.status === "reading") ? 1800 : false,
 });
+export const usePostedRosterPdfs = (venueId: number, weekStart: string) => useQuery({ ...orpc.roster.postedPdfs.queryOptions({ input: { venueId, weekStart } }), enabled: venueId > 0 });
+export const usePostRosterPdf = () => useAction(orpc.roster.postPdf.mutationOptions(), [orpc.roster.postedPdfs.key()], "Roster PDF posted");

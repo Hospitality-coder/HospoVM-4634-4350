@@ -128,7 +128,14 @@ export const onboardingAdmin = {
     const { id, links: resources, ...rest } = input;
     const [prior] = id ? await db.select().from(onboardingSteps).where(and(eq(onboardingSteps.id, id), eq(onboardingSteps.journeyId, input.journeyId))) : [];
     if (id && !prior) throw new ORPCError("NOT_FOUND");
+    const stepVideos = resources.filter((r) => "kind" in r && r.purpose === "step-video");
+    if (stepVideos.length > 1 || stepVideos.some((r) => !("kind" in r) || r.contentType !== "video/mp4") || (stepVideos.length > 0 && rest.type !== "video")) {
+      throw new ORPCError("BAD_REQUEST", { message: "A Video step can have one main MP4 upload." });
+    }
     const videoUrl = rest.videoUrl?.trim() || null;
+    if (rest.type === "video" && ((!videoUrl && !stepVideos.length) || (videoUrl && !isJourneyLinkUrl(videoUrl) && videoUrl !== prior?.videoUrl))) {
+      throw new ORPCError("BAD_REQUEST", { message: "Enter a video link starting with https:// or http://, or upload an MP4." });
+    }
     const links = await Promise.all(resources.map(async (resource) => {
       if ("url" in resource) {
         if (!isJourneyLinkUrl(resource.url) && !prior?.links.some((l) => "url" in l && l.url === resource.url)) {

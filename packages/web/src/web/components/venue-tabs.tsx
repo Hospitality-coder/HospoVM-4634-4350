@@ -1,8 +1,11 @@
+import { useMe } from "@/lib/me";
 import { cn } from "@/lib/utils";
 import { useVenue } from "@/lib/venue";
 
 /** For pages that need one concrete venue: shows tabs and keeps the sidebar switcher in sync. */
 export function VenueTabs({ allowAll = false }: { allowAll?: boolean }) {
+  const me = useMe();
+  if (me.teamViews && me.role === "staff") allowAll = false;
   const { venues, venueId, setVenueId, firstVenueId } = useVenue();
   const current = allowAll ? venueId : firstVenueId;
   if (venues.length < 2) return null;

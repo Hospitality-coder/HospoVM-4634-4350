@@ -9,7 +9,7 @@ import { shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { NotificationsNudge } from "@/components/notifications";
 import { Button, Card, Empty, ErrorNote, Input, Loading, Modal, PageHeader, Pill, Progress, Reveal } from "@/components/ui/kit";
-import { JourneyResources } from "@/components/journey-resources";
+import { JourneyResources, ResourceFile } from "@/components/journey-resources";
 import { Prose, VideoEmbed } from "@/components/media";
 
 type J = NonNullable<NonNullable<ReturnType<typeof useMyJourney>["data"]>>;
@@ -255,6 +255,7 @@ function StepBody({ step, onDone, locked, stageStartedAt }: { step: Step; stageS
       },
     );
 
+  const stepVideo = step.type === "video" ? step.links.find((r) => "kind" in r && r.purpose === "step-video") : undefined;
   return (
     <div className="space-y-5">
       {step.status === "returned" && step.reviewerNote && (
@@ -264,8 +265,9 @@ function StepBody({ step, onDone, locked, stageStartedAt }: { step: Step; stageS
         </div>
       )}
       {step.type === "video" && step.videoUrl && <VideoEmbed url={step.videoUrl} />}
+      {stepVideo && "kind" in stepVideo && <ResourceFile key={stepVideo.id} file={stepVideo} stepId={step.id} primary />}
       {step.body && <Prose text={step.body} />}
-      <JourneyResources stepId={step.id} resources={step.links} />
+      <JourneyResources stepId={step.id} resources={step.links.filter((r) => r !== stepVideo)} />
 
       {step.type === "course" && (
         <div className="rounded-[12px] border border-line bg-paper-2/50 p-4">

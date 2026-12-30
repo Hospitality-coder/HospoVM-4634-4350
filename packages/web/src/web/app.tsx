@@ -133,7 +133,7 @@ function Gate() {
   if (data.mustChangePassword) return <ChangePassword />;
   return (
     <MeProvider me={data}>
-      <VenueProvider venues={data.venues}>{data.workspace.active ? <AppRoutes /> : <Paywall />}</VenueProvider>
+      <VenueProvider venues={data.venues} venueOnly={data.teamViews && data.role === "staff"}>{data.workspace.active ? <AppRoutes /> : <Paywall />}</VenueProvider>
     </MeProvider>
   );
 }

@@ -1,3 +1,6 @@
+import { TeamTabs } from "@/components/team-tabs";
+import { matchesTeam, type TeamView } from "../../shared/teams";
+import { PostedRosterPdfs } from "@/components/posted-roster-pdfs";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearch } from "wouter";
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Copy, Eye, EyeOff, ListOrdered, Plus, Send, Trash2, CalendarDays, FileSpreadsheet, Plane } from "lucide-react";
@@ -39,6 +42,9 @@ function RosterPage({ search }: { search: string }) {
   useEffect(() => { if (!openedLink.current && linkedVenue && validVenue) { openedLink.current = true; setVenueId(linkedVenue); } }, [linkedVenue, validVenue, setVenueId]);
   const [importing, setImporting] = useState(false);
   const [ws, setWs] = useState(() => { const week = params.get("week") ?? ""; return weekStart(validTakingsDate(week) ? week : todayISO()); });
+  const [teamTab, setTeamTab] = useState<TeamView>("all");
+  const rosterTeam = me.role === "staff" && me.team !== "Both" ? me.team : undefined;
+  const view = me.teamViews ? rosterTeam ?? teamTab : "all";
   const q = useRosterWeek(firstVenueId, ws);
   const arrangeLane = useArrangeLane();
   const publish = usePublishWeek();
@@ -51,7 +57,7 @@ function RosterPage({ search }: { search: string }) {
   const arranging = arrangingKey === layoutKey;
   const showHidden = hiddenListKey === layoutKey;
   const layout = q.data?.planningLanes;
-  const activeStaff = q.data?.staff ?? [];
+  const activeStaff = (q.data?.staff ?? []).filter((person) => matchesTeam(person.team, view));
   const staffById = new Map(activeStaff.map((s) => [s.id, s]));
   const hiddenIds = new Set(layout?.hiddenStaff);
   const orderedStaff = [...new Set([...(layout?.staffOrder ?? []), ...staffById.keys()])].flatMap((id) => staffById.get(id) ?? []);
@@ -96,6 +102,12 @@ function RosterPage({ search }: { search: string }) {
           </>
         }
       />
+      {me.teamViews && firstVenueId > 0 && (
+        <>
+          <div className="mb-3 flex flex-wrap items-center gap-3"><TeamTabs value={view} onChange={setTeamTab} restrictedTo={rosterTeam} />{view !== "all" && q.data?.canEdit && <span className="text-xs text-mute">Shift import, copy and publish still apply to the venue roster.</span>}</div>
+          <PostedRosterPdfs key={`${firstVenueId}:${ws}`} venueId={firstVenueId} venueName={venues.find((v) => v.id === firstVenueId)?.shortName ?? "Venue"} week={ws} view={view} />
+        </>
+      )}
       {me.onboardingLocked || me.role === "staff" ? <MyShifts /> : null}
       {q.isLoading && <Loading />}
       {q.error && <ErrorNote error={q.error} />}
@@ -215,7 +227,7 @@ function RosterPage({ search }: { search: string }) {
                 </tbody>
               </table>
             </div>
-            {q.data.staff.length === 0 && <Empty title={q.data.allPostedLanesHidden ? "No staff rows shown on this roster" : "No team assigned to this venue"} />}
+            {activeStaff.length === 0 && <Empty title={q.data.allPostedLanesHidden ? "No staff rows shown on this roster" : view === "all" ? "No team assigned to this venue" : `No ${view} staff rows shown`} />}
             {activeStaff.length > 0 && visibleStaff.length === 0 && <Empty title="All staff lanes are hidden" body="Open Hidden staff to restore a lane." />}
           </Card>
         </Reveal>

@@ -1,3 +1,4 @@
+import { profileTeam } from "../../shared/teams";
 import { canSeeCourseAudience, isManagementCourse } from "../../shared/training-audience";
 import { z } from "zod";
 import { and, eq, inArray } from "drizzle-orm";
@@ -296,16 +297,16 @@ export const training = {
     const uv = await db.select().from(userVenues).where(inArray(userVenues.venueId, vids.length ? vids : [-1]));
     const ids = [...new Set(uv.map((v) => v.userId))];
     if (!ids.length) return { people: [], courses: [] };
-    const people = await db.select({ id: user.id, name: user.name, position: profiles.position, avatarColor: profiles.avatarColor, active: profiles.active }).from(user).innerJoin(profiles, eq(profiles.userId, user.id)).where(inArray(user.id, ids));
+    const people = await db.select({ id: user.id, name: user.name, position: profiles.position, avatarColor: profiles.avatarColor, active: profiles.active, department: profiles.department, team: profiles.team }).from(user).innerJoin(profiles, eq(profiles.userId, user.id)).where(inArray(user.id, ids));
     const assigns = await db.select().from(courseAssignments).where(inArray(courseAssignments.userId, ids));
     const cs = (await catalog()).map(({ course, hiddenId }) => ({ ...course, hidden: hiddenId != null }))
       .filter((c) => canSeeCourseAudience(context.me.role, c.audience) && (c.venueId == null || vids.includes(c.venueId) || assigns.some((a) => a.courseId === c.id)));
     const mods = await db.select().from(courseModules);
     const done = await db.select().from(moduleCompletions).where(inArray(moduleCompletions.userId, ids));
     return {
-      courses: cs.map((c) => ({ id: c.id, title: c.title, color: c.color, hidden: c.hidden })),
+      courses: cs.map((c) => ({ id: c.id, title: c.title, color: c.color, hidden: c.hidden, audience: c.audience })),
       people: people.filter((p) => p.active).map((p) => ({
-        ...p,
+        ...p, team: profileTeam(p.team, p.department),
         cells: Object.fromEntries(cs.map((c) => {
           const a = assigns.find((x) => x.userId === p.id && x.courseId === c.id);
           if (!a) return [c.id, null];

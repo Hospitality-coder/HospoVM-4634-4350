@@ -1,3 +1,4 @@
+import { PROFILE_TEAMS, profileTeam, type ProfileTeam } from "../../../shared/teams";
 import { Link } from "wouter";
 import { journeyPosition, matchingJourneyStages } from "../../../shared/journey-position";
 import { useEffect, useMemo, useState } from "react";
@@ -318,6 +319,7 @@ function DeactivationEmail({ details, onClose }: { details: DeactivationDetails;
 }
 
 function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
+  const { teamViews } = useMe();
   const { venues } = useVenue();
   const journeys = useJourneyOptions(!u);
   const [includeJourney, setIncludeJourney] = useState(true);
@@ -333,6 +335,7 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
     role: (u?.role ?? "staff") as Role,
     position: u?.position ?? "Team Member",
     department: u?.department ?? "FOH",
+    team: u?.team ?? null as ProfileTeam | null,
     hourlyRate: u?.hourlyRate ?? 30,
     employmentType: u?.employmentType ?? "Casual",
     startDate: u?.startDate ?? "",
@@ -351,6 +354,7 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
   const availableStart = start?.steps ? start : null;
   const toggleVenue = (id: number) => set("venueIds", f.venueIds.includes(id) ? f.venueIds.filter((x) => x !== id) : [...f.venueIds, id]);
   const payload = {
+    ...(teamViews ? { team: profileTeam(f.team, f.department) } : {}),
     name: f.name, role: f.role, position: f.position, department: f.department, hourlyRate: f.hourlyRate,
     employmentType: f.employmentType, startDate: f.startDate || null, venueIds: f.role === "admin" ? venues.map((v) => v.id) : f.venueIds,
   };
@@ -401,12 +405,13 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
             <RequireChangeBox checked={requireChange} onChange={setRequireChange} />
           </div>
         )}
-        <Field label="Role">
+        <Field label={teamViews ? "Access level" : "Role"}>
           <Select value={f.role} onChange={(e) => set("role", e.target.value as Role)}>
-            <option value="staff">Staff</option><option value="manager">Venue manager</option><option value="admin">Administrator</option>
+            <option value="staff">Staff</option><option value="manager">{teamViews ? "Management" : "Venue manager"}</option><option value="admin">{teamViews ? "Admin" : "Administrator"}</option>
           </Select>
         </Field>
         <Field label="Position"><Input value={f.position} onChange={(e) => set("position", e.target.value)} /></Field>
+        {teamViews && <Field label="Team" hint="Team views only; this does not grant permissions."><Select aria-label="Team" value={profileTeam(f.team, f.department)} onChange={(e) => set("team", e.target.value as ProfileTeam)}>{PROFILE_TEAMS.map((team) => <option key={team}>{team}</option>)}</Select></Field>}
         <Field label="Department">
           <Select value={f.department} onChange={(e) => set("department", e.target.value)}>
             {["FOH", "Kitchen", "Bar", "Tea", "Management"].map((d) => <option key={d}>{d}</option>)}

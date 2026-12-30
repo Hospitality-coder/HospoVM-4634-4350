@@ -1,3 +1,5 @@
+import { TeamTabs } from "@/components/team-tabs";
+import { matchesTeam, type TeamView } from "../../shared/teams";
 import { useMemo, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { AlertTriangle, Check, ChevronLeft, ChevronRight, Palmtree, Plus } from "lucide-react";
@@ -28,7 +30,10 @@ type Open = { kind: "form"; item: LeaveItem | null; date: string } | { kind: "da
 
 export default function Leave() {
   const can = useCan();
-  const teamView = useMe().role !== "staff" && can("leave", "view");
+  const me = useMe();
+  const teamView = me.role !== "staff" && can("leave", "view");
+  const [team, setTeam] = useState<TeamView>("all");
+  const filterTeam = teamView && me.teamViews;
   const approver = teamView && can("leave", "edit");
   const { venueId } = useVenue();
   const scope = teamView ? venueId : null;
@@ -58,15 +63,16 @@ export default function Leave() {
   const byDay = useMemo(() => {
     const m = new Map<string, LeaveItem[]>();
     for (const r of range.data?.items ?? []) {
+      if (filterTeam && !matchesTeam(r.team, team)) continue;
       for (let d = r.startDate < gridStart ? gridStart : r.startDate; d <= r.endDate && d <= gridEnd; d = addDays(d, 1)) {
         m.set(d, [...(m.get(d) ?? []), r]);
       }
     }
     return m;
-  }, [range.data, gridStart, gridEnd]);
+  }, [range.data, gridStart, gridEnd, filterTeam, team]);
   const days = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i));
 
-  const items = list.data?.items ?? [];
+  const items = (list.data?.items ?? []).filter((r) => !filterTeam || matchesTeam(r.team, team));
   const pending = items.filter((r) => r.status === "pending");
   const upcoming = items.filter((r) => r.status === "approved" && r.endDate >= today);
   const closed = items.filter((r) => !pending.includes(r) && !upcoming.includes(r)).sort((a, b) => b.startDate.localeCompare(a.startDate));
@@ -87,6 +93,7 @@ export default function Leave() {
         }
       />
 
+      {filterTeam && <div className="mb-4"><TeamTabs value={team} onChange={setTeam} /></div>}
       {approver && toDecide > 0 && (
         <Reveal>
           <button

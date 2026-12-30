@@ -1,3 +1,4 @@
+import { teamViewsEnabled } from "../lib/team-views";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
@@ -17,6 +18,7 @@ export const me = {
     const allVenues = await db.select().from(venues);
     return {
       ...context.me,
+      teamViews: teamViewsEnabled(),
       email: publicEmail(context.me.email),
       workspace: { name: ws?.name ?? "Oriental Teahouse Group", active: access.active, mode: access.mode },
       venues: allVenues.filter((v) => context.me.venueIds.includes(v.id)),

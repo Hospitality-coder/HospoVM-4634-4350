@@ -13,7 +13,7 @@ export function JourneyResources({ stepId, resources }: { stepId: number; resour
   </div>;
 }
 
-function ResourceFile({ file, stepId }: { file: JourneyFile; stepId: number }) {
+export function ResourceFile({ file, stepId, primary = false }: { file: JourneyFile; stepId: number; primary?: boolean }) {
   const kind = journeyFileKind(file.contentType);
   const Icon = kind === "Video" ? Film : kind === "PDF" ? FileText : Image;
   const [url, setUrl] = useState("");
@@ -29,7 +29,7 @@ function ResourceFile({ file, stepId }: { file: JourneyFile; stepId: number }) {
   return <div className="rounded-[10px] border border-line bg-white/60">
     <button type="button" aria-expanded={!!url} disabled={busy} onClick={() => void toggle()} className="flex w-full items-center gap-3 rounded-[10px] px-3 py-2.5 text-left text-[13px] focus-visible:ring-2 focus-visible:ring-gold">
       <span className="grid size-8 shrink-0 place-items-center rounded-md bg-gold-soft text-[#7d5f26]"><Icon className="size-4" /></span>
-      <span className="min-w-0 flex-1 break-words font-medium">{file.label}</span>
+      <span className="min-w-0 flex-1 break-words font-medium">{primary ? `Play uploaded video · ${file.label}` : file.label}</span>
       <span className="shrink-0 text-[12px] text-mute">{busy ? "Opening…" : url ? "Close" : kind}</span>
     </button>
     {url && <div className="space-y-2 px-3 pb-3">

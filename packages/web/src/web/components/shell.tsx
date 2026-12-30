@@ -39,6 +39,7 @@ function useVisibleNav() {
 }
 
 function VenueSwitcher() {
+  const me = useMe();
   const { venues, venueId, setVenueId, venue } = useVenue();
   const [open, setOpen] = useState(false);
   const multi = venues.length > 1;
@@ -66,7 +67,7 @@ function VenueSwitcher() {
             exit={{ opacity: 0, y: -4 }}
             className="absolute inset-x-4 top-full z-20 mt-1.5 overflow-hidden rounded-[10px] border border-white/10 bg-[#1d1713] shadow-2xl"
           >
-            {[{ id: null as number | null, name: "Whole group", brand: "group" }, ...venues].map((v) => (
+            {(me.teamViews && me.role === "staff" ? venues : [{ id: null as number | null, name: "Whole group", brand: "group" }, ...venues]).map((v) => (
               <button
                 key={v.id ?? "all"}
                 onClick={() => {

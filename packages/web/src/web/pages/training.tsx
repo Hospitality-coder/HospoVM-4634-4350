@@ -1,3 +1,5 @@
+import { TeamTabs } from "@/components/team-tabs";
+import { courseTeam, matchesTeam, type TeamView } from "../../shared/teams";
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import { BookOpen, Clock, Eye, EyeOff, GraduationCap, Plus, Search, UserPlus, CheckCircle2, Pencil } from "lucide-react";
@@ -60,22 +62,27 @@ function CourseGrid({ view, onEdit, onAssign }: { view: CourseView; onEdit: (c: 
   const can = useCan();
   const editor = can("training", "edit");
   const [search, setSearch] = useState("");
-  const { venues } = useVenue();
-  const [venueFilter, setVenueFilter] = useState("");
+  const me = useMe();
+  const { venues, venueId } = useVenue();
+  const [venueFilter, setVenueFilter] = useState<string | null>(null);
+  const venueScope = venueFilter ?? (me.teamViews && venueId ? String(venueId) : "");
+  const [team, setTeam] = useState<TeamView>("all");
+  const restricted = me.role === "staff" && me.team !== "Both" ? me.team : undefined;
   const list = useMemo(
-    () => (q.data ?? []).filter((c) => (view === "hidden" ? c.hidden : !c.hidden && isComplete(c) === (view === "completed")) && (!venueFilter || (venueFilter === "shared" ? c.venueId == null : c.venueId == null || c.venueId === Number(venueFilter))) && (!search || c.title.toLowerCase().includes(search.toLowerCase()))),
-    [q.data, view, search, venueFilter],
+    () => (q.data ?? []).filter((c) => (view === "hidden" ? c.hidden : !c.hidden && isComplete(c) === (view === "completed")) && (!venueScope || (venueScope === "shared" ? c.venueId == null : c.venueId == null || c.venueId === Number(venueScope))) && (!me.teamViews || (me.role === "staff" && (c.assigned || c.done > 0)) || matchesTeam(courseTeam(c.audience), restricted ?? team)) && (!search || c.title.toLowerCase().includes(search.toLowerCase()))),
+    [q.data, view, search, venueScope, me.role, me.teamViews, restricted, team],
   );
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorNote error={q.error} />;
   return (
     <>
+      {me.teamViews && <div className="mb-3"><TeamTabs value={restricted ?? team} onChange={setTeam} restrictedTo={restricted} /></div>}
       <div className="mb-5 grid items-end gap-3 sm:max-w-xl sm:grid-cols-2"><div className="relative">
         <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-mute" />
         <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search courses" aria-label="Search courses" className="pl-9" />
-      </div><Field label="Course venue filter"><Select aria-label="Course venue filter" value={venueFilter} onChange={(e) => setVenueFilter(e.target.value)}><option value="">All venues</option><option value="shared">Group-wide courses only</option>{venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</Select></Field></div>
+      </div><Field label="Course venue filter"><Select aria-label="Course venue filter" value={venueScope} onChange={(e) => setVenueFilter(e.target.value)}><option value="">{me.teamViews && me.role === "staff" ? "My venues" : "All venues"}</option><option value="shared">Group-wide courses only</option>{venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</Select></Field></div>
       {view === "hidden" && <p className="mb-4 text-[12.5px] text-mute">These courses are hidden from the Academy across all venues. Current journey links still work, and progress is saved.</p>}
-      {list.length === 0 && <Empty icon={<GraduationCap className="size-5" />} title={search || venueFilter ? "No matching courses" : view === "completed" ? "No completed courses yet" : view === "hidden" ? "No hidden courses" : "No ongoing courses"} />}
+      {list.length === 0 && <Empty icon={<GraduationCap className="size-5" />} title={search || venueScope || (me.teamViews && team !== "all") ? "No matching courses" : view === "completed" ? "No completed courses yet" : view === "hidden" ? "No hidden courses" : "No ongoing courses"} />}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {list.map((c, i) => {
           const pctDone = c.modules ? (c.done / c.modules) * 100 : 0;
@@ -153,19 +160,23 @@ function CourseGrid({ view, onEdit, onAssign }: { view: CourseView; onEdit: (c: 
 function Matrix() {
   const { venueId } = useVenue();
   const q = useMatrix(venueId);
+  const { teamViews } = useMe();
+  const [team, setTeam] = useState<TeamView>("all");
+  const people = (q.data?.people ?? []).filter((p) => !teamViews || matchesTeam(p.team, team));
+  const courses = (q.data?.courses ?? []).filter((c) => !teamViews || matchesTeam(courseTeam(c.audience), team));
   return (
     <div>
-      <div className="mb-4"><VenueTabs allowAll /></div>
+      <div className="mb-4 flex flex-wrap gap-3"><VenueTabs allowAll />{teamViews && <TeamTabs value={team} onChange={setTeam} />}</div>
       {q.isLoading && <Loading />}
       {q.error && <ErrorNote error={q.error} />}
-      {q.data && q.data.people.length === 0 && <Empty title="No team members in this venue" />}
-      {q.data && q.data.people.length > 0 && (
+      {q.data && people.length === 0 && <Empty title="No team members in this venue" />}
+      {q.data && people.length > 0 && (
         <Card className="overflow-x-auto scroll-thin">
           <table className="w-full min-w-[720px] text-[12.5px]">
             <thead>
               <tr className="border-b border-line text-left">
                 <th className="sticky left-0 bg-card px-4 py-3 font-medium text-mute">Team member</th>
-                {q.data.courses.map((c) => (
+                {courses.map((c) => (
                   <th key={c.id} className="px-3 py-3 font-medium text-mute">
                     <div className="flex flex-wrap items-center gap-1.5"><span className="size-2 rounded-full" style={{ background: c.color }} />{c.title}{c.hidden && <Pill>Hidden</Pill>}</div>
                   </th>
@@ -173,7 +184,7 @@ function Matrix() {
               </tr>
             </thead>
             <tbody>
-              {q.data.people.map((p) => (
+              {people.map((p) => (
                 <tr key={p.id} className="border-b border-line/60 last:border-0">
                   <td className="sticky left-0 bg-card px-4 py-2.5">
                     <Link href={`/staff/${p.id}`} className="flex items-center gap-2 hover:text-cinnabar">
@@ -181,7 +192,7 @@ function Matrix() {
                       <span className="font-medium">{p.name}</span>
                     </Link>
                   </td>
-                  {q.data.courses.map((c) => {
+                  {courses.map((c) => {
                     const cell = p.cells[c.id];
                     if (!cell) return <td key={c.id} className="px-3 py-2.5 text-mute/50">—</td>;
                     const done = cell.total > 0 && cell.done === cell.total;

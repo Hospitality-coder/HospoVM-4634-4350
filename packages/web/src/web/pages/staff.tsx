@@ -1,3 +1,6 @@
+import { TeamTabs } from "@/components/team-tabs";
+import { matchesTeam, type TeamView } from "../../shared/teams";
+import { useMe } from "@/lib/me";
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import { Search, ShieldAlert, GraduationCap, Route as RouteIcon } from "lucide-react";
@@ -8,17 +11,20 @@ import { Avatar, Card, Empty, ErrorNote, Input, Loading, PageHeader, Pill, Progr
 import { VenueTabs } from "@/components/venue-tabs";
 
 export default function Staff() {
+  const me = useMe();
   const { venueId, venues } = useVenue();
+  const [team, setTeam] = useState<TeamView>("all");
+  const restricted = me.role === "staff" && me.team !== "Both" ? me.team : undefined;
   const q = useStaffList(venueId);
   const [search, setSearch] = useState("");
   const [dept, setDept] = useState<"all" | "FOH" | "Kitchen" | "Management">("all");
   const list = useMemo(
     () =>
       (q.data ?? [])
-        .filter((s) => dept === "all" || s.department === dept)
+        .filter((s) => me.teamViews ? matchesTeam(s.team, restricted ?? team) : dept === "all" || s.department === dept)
         .filter((s) => !search || `${s.name} ${s.position}`.toLowerCase().includes(search.toLowerCase()))
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [q.data, dept, search],
+    [q.data, dept, me.teamViews, restricted, team, search],
   );
 
   return (
@@ -30,7 +36,7 @@ export default function Staff() {
         actions={<VenueTabs allowAll />}
       />
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <Tabs value={dept} onChange={setDept} items={[{ value: "all", label: "All" }, { value: "FOH", label: "Front of house" }, { value: "Kitchen", label: "Kitchen" }, { value: "Management", label: "Management" }]} />
+        {me.teamViews ? <TeamTabs value={restricted ?? team} onChange={setTeam} restrictedTo={restricted} /> : <Tabs value={dept} onChange={setDept} items={[{ value: "all", label: "All" }, { value: "FOH", label: "Front of house" }, { value: "Kitchen", label: "Kitchen" }, { value: "Management", label: "Management" }]} />}
         <div className="relative w-full sm:w-72">
           <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-mute" />
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search team" className="pl-9" />
@@ -59,6 +65,7 @@ export default function Staff() {
                             {venues.find((x) => x.id === v)?.shortName ?? "—"}
                           </Pill>
                         ))}
+                        {me.teamViews && <Pill tone="mute">{s.team}</Pill>}
                         {s.role === "manager" && <Pill tone="gold">Manager</Pill>}
                       </div>
                     </div>

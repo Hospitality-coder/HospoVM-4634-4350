@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, Mail, RotateCcw, Undo2, ShieldCheck, Route as RouteIcon } from "lucide-react";
 import { useApproveOnboarding, useAssignJourney, useOnboardingQueue, useOnboardingReview, useRestartOnboarding, useSendBack } from "@/queries/onboarding";
-import { useCan } from "@/lib/me";
+import { useCan, useMe } from "@/lib/me";
 import { useVenue } from "@/lib/venue";
 import { shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -9,6 +9,8 @@ import { Avatar, Button, Card, Empty, ErrorNote, Field, Input, Loading, Modal, P
 
 import { emailDraftHref } from "@/lib/email-draft";
 import { DrillPath, DrillTiles } from "@/components/drilldown-tiles";
+import { TeamTabs } from "@/components/team-tabs";
+import { matchesTeam, type TeamView } from "../../shared/teams";
 
 const STATUS = {
   active: { label: "Active", tone: "mute" as const },
@@ -35,14 +37,16 @@ export default function OnboardingReview() {
   const [userId, setUserId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [path, setPath] = useState<string[]>([]);
-  const all = q.data ?? [];
-  const levels = ["Choose a venue", "Choose FOH or BOH", "Choose a position", "Choose a stage"];
+  const { teamViews } = useMe();
+  const [team, setTeam] = useState<TeamView>("all");
+  const all = (q.data ?? []).filter((r) => !teamViews || matchesTeam(r.team, team));
+  const levels = ["Choose a venue", ...(!teamViews ? ["Choose FOH or BOH"] : []), "Choose a position", "Choose a stage"];
   const optionsFor = (r: Row, depth: number): string[] => {
     if (depth === 0) {
       const ids = venues.filter((v) => r.primaryVenueId === v.id || r.venueIds.includes(v.id)).map((v) => v.name);
       return ids.length ? ids : ["No venue in scope"];
     }
-    return [depth === 1 ? teamOf(r) : depth === 2 ? positionOf(r) : stageOf(r)];
+    return [depth === levels.length - 1 ? stageOf(r) : depth === levels.length - 2 ? positionOf(r) : teamOf(r)];
   };
   const scoped = all.filter((r) => statusOf(r) === tab && path.every((choice, depth) => optionsFor(r, depth).includes(choice)));
   const count = new Map<string, number>();
@@ -54,6 +58,7 @@ export default function OnboardingReview() {
   return <div>
     <PageHeader eyebrow="People" title="Journey Tracker" subtitle="Search for someone directly, or browse journeys by venue, team, position and stage." />
     <div className="mb-4 max-w-md"><Field label="Search staff"><Input aria-label="Search staff" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, position or venue" /></Field></div>
+    {teamViews && <div className="mb-4"><TeamTabs value={team} onChange={(next) => { setTeam(next); setPath([]); }} /></div>}
     {q.isLoading && <Loading />}
     {q.error && <ErrorNote error={q.error} />}
     {q.data && <>
@@ -62,21 +67,21 @@ export default function OnboardingReview() {
         <DrillPath root="Venues" path={path} onBack={(depth) => setPath(path.slice(0, depth))} />
         {path.length < levels.length && <DrillTiles title={levels[path.length]} variant={path.length === 0 ? "venue" : "compact"} choices={[...count].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([id, n]) => ({ id, label: id, count: n }))} onPick={(id) => setPath([...path, id])} />}
       </>}
-      {(searching || path.length === levels.length) && <section>
+      {(searching || path.length === levels.length || (teamViews && team !== "all")) && <section className="mt-4">
         <h2 className="mb-2 font-display text-[24px] font-semibold">{searching ? "Search results" : "Staff"} <span className="text-[15px] text-mute">{rows.length}</span></h2>
-        {searching && <p className="mb-2 text-[12px] text-mute">Searching all accessible venues and statuses.</p>}
+        {searching && <p className="mb-2 text-[12px] text-mute">Searching all accessible venues and statuses{teamViews && team !== "all" ? ` · ${team}` : ""}.</p>}
         {rows.length ? <Card className="divide-y divide-line">{rows.map((r) => {
           const status = STATUS[statusOf(r)];
           return <button key={r.userId} onClick={() => setUserId(r.userId)} aria-label={`Review ${r.name}`} className="flex w-full items-center gap-3 px-3 py-3 text-left transition first:rounded-t-[14px] last:rounded-b-[14px] hover:bg-paper-2 sm:px-4">
             <Avatar name={r.name} color={r.avatarColor} size={34} />
             <div className="min-w-0 flex-1">
               <div className="truncate text-[14px] font-semibold">{r.name}</div>
-              <div className="text-[12px] text-mute">{positionOf(r)} · {optionsFor(r, 0).join(", ")}</div>
+              <div className="text-[12px] text-mute">{positionOf(r)} · {teamViews && `${r.team} · `}{optionsFor(r, 0).join(", ")}</div>
               {r.journey && <div className="mt-0.5 text-[12px] text-mute">{stageOf(r)} · {r.journey} · {r.done}/{r.total} steps</div>}
             </div>
             <Pill tone={status.tone}>{status.label}</Pill>
           </button>;
-        })}</Card> : <Card><Empty icon={<RouteIcon className="size-5" />} title="No staff found" body="Try a different name or position." /></Card>}
+        })}</Card> : <Card><Empty icon={<RouteIcon className="size-5" />} title="No staff found" body="Try a different team, status or search." /></Card>}
       </section>}
     </>}
     {userId && <ReviewModal userId={userId} onClose={() => setUserId(null)} />}

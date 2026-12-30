@@ -1,3 +1,4 @@
+import type { ProfileTeam, RosterTeam } from "../../shared/teams";
 import { COMPLAINT_STATUSES } from "../../shared/complaints";
 import type { JourneyQuestion, JourneyResource } from "../../shared/journey-step";
 import type { JourneyPosition } from "../../shared/journey-position";
@@ -62,6 +63,7 @@ export const profiles = sqliteTable("profiles", {
   position: text("position").notNull().default("Team Member"),
   /** FOH | Kitchen | Bar | Tea | Management */
   department: text("department").notNull().default("FOH"),
+  team: text("team").$type<ProfileTeam>(),
   phone: text("phone"),
   hourlyRate: real("hourly_rate").notNull().default(30),
   employmentType: text("employment_type").notNull().default("Casual"),
@@ -132,6 +134,16 @@ export const rosterPostedVisibility = sqliteTable("roster_posted_visibility", {
   weekStart: text("week_start").notNull(),
   hiddenStaff: text("hidden_staff", { mode: "json" }).$type<string[]>().notNull(),
 }, (t) => [primaryKey({ columns: [t.venueId, t.weekStart] })]);
+
+export const rosterPdfs = sqliteTable("roster_pdfs", {
+  venueId: integer("venue_id").notNull().references(() => venues.id, { onDelete: "cascade" }),
+  weekStart: text("week_start").notNull(),
+  team: text("team").$type<RosterTeam>().notNull(),
+  key: text("object_key").notNull(),
+  filename: text("filename").notNull(),
+  size: integer("size").notNull(),
+  postedAt: integer("posted_at").notNull(),
+}, (t) => [primaryKey({ columns: [t.venueId, t.weekStart, t.team] })]);
 
 /* ───────────── Progress tracker ───────────── */
 

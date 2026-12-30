@@ -1,3 +1,4 @@
+import { profileTeam } from "../../shared/teams";
 import { z } from "zod";
 import { and, eq, gte, inArray, lte, or } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
@@ -71,7 +72,7 @@ async function present(me: Me, rows: Row[]) {
   if (!rows.length) return [];
   const uids = [...new Set(rows.flatMap((r) => [r.userId, r.decidedBy, r.createdBy].filter((x): x is string => !!x)))];
   const people = await db
-    .select({ id: user.id, name: user.name, avatarColor: profiles.avatarColor, position: profiles.position })
+    .select({ id: user.id, name: user.name, avatarColor: profiles.avatarColor, position: profiles.position, department: profiles.department, team: profiles.team })
     .from(user)
     .innerJoin(profiles, eq(profiles.userId, user.id))
     .where(inArray(user.id, uids));
@@ -106,6 +107,7 @@ async function present(me: Me, rows: Row[]) {
         name: p?.name ?? "Former staff",
         avatarColor: p?.avatarColor ?? "#B8924A",
         position: p?.position ?? "",
+        team: profileTeam(p?.team, p?.department),
         venueId: r.venueId,
         type: r.type,
         label: r.label,

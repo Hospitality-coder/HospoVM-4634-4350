@@ -14,6 +14,7 @@ export const journeyFileMetadata = z.object({
 });
 export const journeyFileInput = journeyFileMetadata.extend({
   kind: z.literal("file"), label: z.string().trim().min(1).max(255), id: journeyFileId,
+  purpose: z.literal("step-video").optional(),
   receipt: z.string().regex(/^\d{13}\.[a-f0-9]{64}$/).optional(),
 });
 

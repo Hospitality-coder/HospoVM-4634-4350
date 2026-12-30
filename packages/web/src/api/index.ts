@@ -9,6 +9,7 @@ import { adminUsers } from "./routes/admin-users";
 import { adminSettings } from "./routes/admin-settings";
 import { roster } from "./routes/roster";
 import { rosterImport } from "./routes/roster-import";
+import { rosterPdfs, rosterPdfStream } from "./routes/roster-pdfs";
 import { staff } from "./routes/staff";
 import { inventory } from "./routes/inventory";
 import { training } from "./routes/training";
@@ -39,7 +40,7 @@ export const router = {
   billing,
   adminUsers,
   adminSettings,
-  roster: { ...roster, ...rosterImport },
+  roster: { ...roster, ...rosterImport, ...rosterPdfs },
   staff,
   inventory,
   training,
@@ -70,6 +71,7 @@ export type AppRouterClient = RouterClient<AppRouter>;
 
 const app = createApp(router);
 app.get("/api/training/modules/:moduleId/pdf/:pdfId", coursePdfStream);
+app.get("/api/roster/pdfs/:venueId/:week/:team", rosterPdfStream);
 // No public sign-up: admin creates accounts server-side.
 app.post("/api/auth/sign-up/*", (c) => c.json({ message: "Sign-up is disabled." }, 403));
 app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));

@@ -1,3 +1,4 @@
+import { profileTeam, type ProfileTeam } from "../../shared/teams";
 import { ORPCError } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { db } from "../database";
@@ -14,6 +15,7 @@ export type Me = {
   role: Role;
   position: string;
   department: string;
+  team: ProfileTeam;
   avatarColor: string;
   mustChangePassword: boolean;
   venueIds: number[];
@@ -65,7 +67,7 @@ export async function computePerms(
 }
 
 export async function loadMe(u: { id: string; name: string; email: string }): Promise<Me | null> {
-  const [p] = await db.select({ active: profiles.active, role: profiles.role, position: profiles.position, department: profiles.department, avatarColor: profiles.avatarColor, mustChangePassword: profiles.mustChangePassword }).from(profiles).where(eq(profiles.userId, u.id));
+  const [p] = await db.select({ active: profiles.active, role: profiles.role, position: profiles.position, department: profiles.department, team: profiles.team, avatarColor: profiles.avatarColor, mustChangePassword: profiles.mustChangePassword }).from(profiles).where(eq(profiles.userId, u.id));
   if (!p || !p.active) return null;
   const role = p.role as Role;
   let venueIds: number[];
@@ -83,7 +85,7 @@ export async function loadMe(u: { id: string; name: string; email: string }): Pr
   const perms = await computePerms(u.id, role, onboardingLocked);
   return {
     id: u.id, name: u.name, email: u.email, role,
-    position: p.position, department: p.department, avatarColor: p.avatarColor,
+    position: p.position, department: p.department, team: profileTeam(p.team, p.department), avatarColor: p.avatarColor,
     mustChangePassword: p.mustChangePassword, venueIds, perms,
     onboarding: ob ? { status: ob.status, journeyId: ob.journeyId } : null,
     onboardingLocked,

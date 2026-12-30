@@ -1,3 +1,5 @@
+import { matchesTeam, profileTeam } from "../../shared/teams";
+import { teamViewsEnabled } from "../lib/team-views";
 import { z } from "zod";
 import { and, eq, gte, lte, inArray } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
@@ -28,7 +30,7 @@ const layoutFor = (venueId: number, weekStart: string) => and(eq(rosterLaneLayou
 const postedFor = (venueId: number, weekStart: string) => and(eq(rosterPostedVisibility.venueId, venueId), eq(rosterPostedVisibility.weekStart, weekStart));
 
 function venueStaff(conn: Pick<typeof db, "select">, venueId: number) {
-  return conn.select({ id: user.id, name: user.name, position: profiles.position, department: profiles.department, avatarColor: profiles.avatarColor, hourlyRate: profiles.hourlyRate, active: profiles.active })
+  return conn.select({ id: user.id, name: user.name, position: profiles.position, department: profiles.department, team: profiles.team, avatarColor: profiles.avatarColor, hourlyRate: profiles.hourlyRate, active: profiles.active })
     .from(userVenues)
     .innerJoin(user, eq(user.id, userVenues.userId))
     .innerJoin(profiles, eq(profiles.userId, user.id))
@@ -48,11 +50,13 @@ export const roster = {
       const planner = editor && me.role !== "staff";
       const showCost = can(me, "wages", "view");
 
-      const staffRows = await venueStaff(db, input.venueId);
+      const restricted = teamViewsEnabled() && me.role === "staff" && me.team !== "Both" ? me.team : null;
+      const staffRows = (await venueStaff(db, input.venueId)).map((s) => ({ ...s, team: profileTeam(s.team, s.department) }))
+        .filter((s) => !restricted || s.id === me.id || matchesTeam(s.team, restricted));
 
       const conds = [eq(shifts.venueId, input.venueId), gte(shifts.date, start), lte(shifts.date, end)];
       if (!editor) conds.push(eq(shifts.published, true));
-      const rows = await db.select().from(shifts).where(and(...conds));
+      const rows = (await db.select().from(shifts).where(and(...conds))).filter((s) => !restricted || staffRows.some((p) => p.id === s.userId));
       const [posted] = await db.select({ hiddenStaff: rosterPostedVisibility.hiddenStaff }).from(rosterPostedVisibility).where(postedFor(input.venueId, start));
       const postedHidden = new Set(posted?.hiddenStaff);
       const visible = (id: string) => planner || !postedHidden.has(id);
