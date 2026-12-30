@@ -9,7 +9,8 @@ import { shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { NotificationsNudge } from "@/components/notifications";
 import { Button, Card, Empty, ErrorNote, Input, Loading, Modal, PageHeader, Pill, Progress, Reveal } from "@/components/ui/kit";
-import { LinkList, Prose, VideoEmbed } from "@/components/media";
+import { JourneyResources } from "@/components/journey-resources";
+import { Prose, VideoEmbed } from "@/components/media";
 
 type J = NonNullable<NonNullable<ReturnType<typeof useMyJourney>["data"]>>;
 type Step = J["steps"][number];
@@ -237,13 +238,13 @@ function StepViewer({ step, onDone, locked, stageStartedAt }: { step: Step; stag
 
 function StepBody({ step, onDone, locked, stageStartedAt }: { step: Step; stageStartedAt: number | null; onDone: () => void; locked: boolean }) {
   const complete = useCompleteStep();
-  const [answers, setAnswers] = useState<number[]>(() => (step.quiz ?? []).map(() => -1));
+  const [answers, setAnswers] = useState<number[][]>(() => (step.quiz ?? []).map(() => []));
   const [result, setResult] = useState<{ passed: boolean; score: number | null; passMark: number } | null>(null);
   const [agree, setAgree] = useState(false);
   const [sig, setSig] = useState(step.signature ?? "");
   const isDone = step.status === "done";
 
-  const finish = (extra: { answers?: number[]; signature?: string } = {}) =>
+  const finish = (extra: { answers?: number[][]; signature?: string } = {}) =>
     complete.mutate(
       { stepId: step.id, stageStartedAt, ...extra },
       {
@@ -264,7 +265,7 @@ function StepBody({ step, onDone, locked, stageStartedAt }: { step: Step; stageS
       )}
       {step.type === "video" && step.videoUrl && <VideoEmbed url={step.videoUrl} />}
       {step.body && <Prose text={step.body} />}
-      <LinkList links={step.links} />
+      <JourneyResources stepId={step.id} resources={step.links} />
 
       {step.type === "course" && (
         <div className="rounded-[12px] border border-line bg-paper-2/50 p-4">
@@ -296,13 +297,18 @@ function StepBody({ step, onDone, locked, stageStartedAt }: { step: Step; stageS
               <div className="mb-2.5 text-[13.5px] font-medium">
                 {qi + 1}. {qq.q}
               </div>
+              <p className="mb-2 text-[12px] text-mute">{qq.multiple ? "Select all correct options." : "Select one option."}</p>
               <div className="grid gap-2">
                 {qq.options.map((o, oi) => (
                   <button
                     key={oi}
                     disabled={isDone || locked}
-                    onClick={() => setAnswers((a) => a.map((x, k) => (k === qi ? oi : x)))}
-                    className={cn("rounded-[9px] border px-3 py-2 text-left text-[13px] transition disabled:cursor-default", answers[qi] === oi ? "border-ink bg-ink text-white" : "border-line bg-white/60 hover:border-ink/40")}
+                    aria-pressed={answers[qi]?.includes(oi) ?? false}
+                    onClick={() => setAnswers((a) => (step.quiz ?? []).map((_, k) => {
+                      const chosen = a[k] ?? [];
+                      return k !== qi ? chosen : !qq.multiple ? [oi] : chosen.includes(oi) ? chosen.filter((i) => i !== oi) : [...chosen, oi];
+                    }))}
+                    className={cn("rounded-[9px] border px-3 py-2 text-left text-[13px] transition disabled:cursor-default", answers[qi]?.includes(oi) ? "border-ink bg-ink text-white" : "border-line bg-white/60 hover:border-ink/40")}
                   >
                     {o}
                   </button>
@@ -342,7 +348,7 @@ function StepBody({ step, onDone, locked, stageStartedAt }: { step: Step; stageS
       {!locked && !isDone && step.type !== "course" && (
         <div className="flex justify-end border-t border-line pt-4">
           {step.type === "quiz" ? (
-            <Button loading={complete.isPending} disabled={answers.some((a) => a < 0)} onClick={() => finish({ answers })}>
+            <Button loading={complete.isPending} disabled={(step.quiz ?? []).some((_, qi) => !answers[qi]?.length)} onClick={() => finish({ answers })}>
               Submit answers
             </Button>
           ) : step.type === "acknowledge" ? (

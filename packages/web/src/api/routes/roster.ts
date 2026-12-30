@@ -5,7 +5,7 @@ import { member } from "../middleware/auth";
 import { db } from "../database";
 import { shifts, rosterLaneLayouts, rosterPostedVisibility, user, profiles, userVenues, leaveRequests, venues } from "../database/schema";
 import { DUTIES } from "../../shared/roster-duty";
-import { leaveTypeLabel } from "../../shared/leave";
+import { isHalfDayLeave, leaveTypeLabel } from "../../shared/leave";
 import { need, can, scopeVenues } from "../lib/permissions";
 import { addDays, shiftHours, weekStart as ws, today } from "../lib/dates";
 
@@ -73,6 +73,7 @@ export const roster = {
         unpublished: list.filter((s) => !s.published).length,
       };
       // Leave overlapping this week — editors plan cover around it.
+      const overnightDate = addDays(end, 1);
       const staffIds = staffRows.filter((s) => visible(s.id)).map((s) => s.id);
       const leave =
         editor && staffIds.length
@@ -80,8 +81,9 @@ export const roster = {
               await db
                 .select()
                 .from(leaveRequests)
-                .where(and(inArray(leaveRequests.userId, staffIds), inArray(leaveRequests.status, ["pending", "approved"]), lte(leaveRequests.startDate, end), gte(leaveRequests.endDate, start)))
-            ).map((l) => ({ id: l.id, userId: l.userId, startDate: l.startDate, endDate: l.endDate, type: l.type, typeLabel: leaveTypeLabel(l.type, l.label), status: l.status }))
+                .where(and(inArray(leaveRequests.userId, staffIds), inArray(leaveRequests.status, ["pending", "approved"]), lte(leaveRequests.startDate, overnightDate), gte(leaveRequests.endDate, start)))
+            ).filter((l) => l.startDate <= end || isHalfDayLeave(l.type))
+              .map((l) => ({ id: l.id, userId: l.userId, startDate: l.startDate, endDate: l.endDate, type: l.type, typeLabel: leaveTypeLabel(l.type, l.label), status: l.status }))
           : [];
       return {
         weekStart: start,

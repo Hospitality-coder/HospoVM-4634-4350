@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import {
-  Archive, ArchiveRestore, ArrowDown, ArrowUp, Copy, FileText, GraduationCap, HelpCircle, Link2, Pencil, PenLine, PlayCircle, Plus, Route as RouteIcon, Trash2, Users, X,
+  Archive, ArchiveRestore, ArrowDown, ArrowUp, Copy, FileText, GraduationCap, HelpCircle, Link2, Pencil, PenLine, PlayCircle, Plus, Upload, Route as RouteIcon, Trash2, Users, X,
 } from "lucide-react";
 import {
   useJourneysAdmin, useBuilderCourses, useSaveJourney, useJourneyActive, useDuplicateJourney, useDeleteJourney, useSaveStep, useDeleteStep, useReorderSteps,
 } from "@/queries/onboarding";
+import { client, errMsg } from "@/lib/api";
+import { correctJourneyAnswers, isJourneyFileType, JOURNEY_FILE_TYPES, journeyFileKind, journeyFileLimit, type JourneyFile, type JourneyLink } from "../../../shared/journey-step";
 import { useVenue } from "@/lib/venue";
 import { JOURNEY_POSITIONS, JOURNEY_POSITION_LABEL, type JourneyPosition } from "../../../shared/journey-position";
 import { cn } from "@/lib/utils";
@@ -16,7 +18,8 @@ import { DrillPath, DrillTiles } from "@/components/drilldown-tiles";
 type J = NonNullable<ReturnType<typeof useJourneysAdmin>["data"]>[number];
 type S = J["steps"][number];
 type StepType = "document" | "video" | "course" | "quiz" | "acknowledge";
-type Q = { q: string; options: string[]; answer: number };
+type Q = { q: string; options: string[]; answers: number[] };
+type EditableResource = JourneyLink | (JourneyFile & { receipt?: string });
 
 const TYPES: Record<StepType, { icon: typeof FileText; label: string; hint: string }> = {
   document: { icon: FileText, label: "Document", hint: "Something to read — policies, menus, house rules." },
@@ -280,16 +283,34 @@ function StepModal({ journeyId, s, onClose }: { journeyId: number; s: S | null; 
   const [type, setType] = useState<StepType>((s?.type as StepType) ?? "document");
   const [title, setTitle] = useState(s?.title ?? "");
   const [body, setBody] = useState(s?.body ?? "");
-  const [links, setLinks] = useState<{ label: string; url: string }[]>(s?.links ?? []);
+  const [links, setLinks] = useState<EditableResource[]>(s?.links ?? []);
   const [videoUrl, setVideoUrl] = useState(s?.videoUrl ?? "");
   const [courseId, setCourseId] = useState<number | null>(s?.courseId ?? null);
-  const [quiz, setQuiz] = useState<Q[]>((s?.quiz as Q[] | null) ?? []);
+  const [quiz, setQuiz] = useState<Q[]>(() => (s?.quiz ?? []).map((q) => ({ q: q.q, options: q.options, answers: correctJourneyAnswers(q) })));
   const [passMark, setPassMark] = useState(s?.passMark ?? 80);
   const [required, setRequired] = useState(s?.required ?? true);
 
-  const cleanLinks = links.filter((l) => l.label.trim() && l.url.trim());
-  const quizOk = type !== "quiz" || (quiz.length > 0 && quiz.every((x) => x.q.trim() && x.options.filter((o) => o.trim()).length >= 2 && x.options[x.answer]?.trim()));
-  const valid = title.trim() && (type !== "video" || videoUrl.trim()) && (type !== "course" || courseId) && quizOk;
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  async function attach(file: File) {
+    setUploadError("");
+    const mime = file.type || (/\.heic$/i.test(file.name) ? "image/heic" : /\.heif$/i.test(file.name) ? "image/heif" : "");
+    if (!isJourneyFileType(mime)) { setUploadError("Choose a supported photo, PDF, MP4, WebM or MOV file."); return; }
+    if (!file.size || file.size > journeyFileLimit(mime)) { setUploadError(`${journeyFileKind(mime)} files must be non-empty and no larger than ${journeyFileLimit(mime) / 1024 ** 2} MB.`); return; }
+    setUploading(true);
+    try {
+      const metadata = { filename: file.name, contentType: mime, bytes: file.size };
+      const ticket = await client.onboardingAdmin.resourceUpload({ journeyId, ...metadata });
+      const response = await fetch(ticket.url, { method: "PUT", body: file, headers: { "Content-Type": mime }, credentials: "omit", referrerPolicy: "no-referrer" });
+      if (!response.ok) throw new Error("Upload failed. Check your connection and try again.");
+      setLinks((current) => [...current, { kind: "file", id: ticket.id, receipt: ticket.receipt, label: file.name, ...metadata }]);
+    } catch (e) { setUploadError(errMsg(e)); }
+    finally { setUploading(false); }
+  }
+
+  const cleanLinks = links.filter((l) => !("url" in l) || l.label.trim() && l.url.trim()).map((l) => ({ ...l, label: l.label.trim(), ...("url" in l ? { url: l.url.trim() } : {}) }));
+  const quizOk = type !== "quiz" || (quiz.length > 0 && quiz.every((x) => x.q.trim() && x.options.filter((o) => o.trim()).length >= 2 && x.answers.length > 0 && x.answers.every((i) => x.options[i]?.trim())));
+  const valid = title.trim() && (type !== "video" || videoUrl.trim()) && (type !== "course" || courseId) && quizOk && cleanLinks.every((l) => l.label) && !uploading;
 
   const submit = () =>
     save.mutate(
@@ -324,6 +345,7 @@ function StepModal({ journeyId, s, onClose }: { journeyId: number; s: S | null; 
       }
     >
       <div className="space-y-4">
+        {save.error && <ErrorNote error={save.error} />}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           {(Object.keys(TYPES) as StepType[]).map((k) => {
             const T = TYPES[k];
@@ -358,15 +380,24 @@ function StepModal({ journeyId, s, onClose }: { journeyId: number; s: S | null; 
 
         <div>
           <div className="mb-2 flex items-center gap-3"><span className="eyebrow">Extra links</span><span className="gold-rule" /></div>
+          <p className="mb-2 text-[12px] text-mute">Optional resources. Photos and PDFs up to 20 MB; videos up to 100 MB. Uploaded files are private to assigned learners and admins.</p>
           <div className="space-y-2">
             {links.map((l, i) => (
-              <div key={i} className="flex gap-2">
-                <Input value={l.label} onChange={(e) => setLinks(links.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} placeholder="Label" className="w-1/3" />
-                <Input value={l.url} onChange={(e) => setLinks(links.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))} placeholder="https://drive.google.com/…" />
-                <IconBtn label="Remove link" onClick={() => setLinks(links.filter((_, j) => j !== i))}><X className="size-3.5" /></IconBtn>
+              <div key={"kind" in l ? l.id : i} className="flex items-center gap-2">
+                <Input aria-label={"url" in l ? "Link label" : "File label"} value={l.label} onChange={(e) => setLinks(links.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} placeholder="Label" className={"url" in l ? "w-1/3" : "w-1/2"} />
+                {"url" in l ? <Input aria-label="Extra link URL" value={l.url} onChange={(e) => setLinks(links.map((x, j) => (j === i && "url" in x ? { ...x, url: e.target.value } : x)))} placeholder="https://drive.google.com/…" />
+                  : <span title={l.filename} className="min-w-0 flex-1 truncate text-[12px] text-mute">{journeyFileKind(l.contentType)} · {l.filename}</span>}
+                <IconBtn label={"url" in l ? "Remove link" : "Remove file"} onClick={() => setLinks(links.filter((_, j) => j !== i))}><X className="size-3.5" /></IconBtn>
               </div>
             ))}
-            <Button size="sm" variant="secondary" icon={<Link2 className="size-3.5" />} onClick={() => setLinks([...links, { label: "", url: "" }])}>Add link</Button>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" icon={<Link2 className="size-3.5" />} onClick={() => setLinks([...links, { label: "", url: "" }])}>Add link</Button>
+              <label className="relative inline-flex h-8 cursor-pointer items-center gap-2 rounded-[10px] border border-line px-3 text-[12px] font-medium focus-within:ring-2 focus-within:ring-gold">
+                <Upload className="size-3.5" /> {uploading ? "Uploading…" : "Upload file"}
+                <input className="sr-only" type="file" aria-label="Upload file" disabled={uploading || save.isPending} accept={JOURNEY_FILE_TYPES.join(",") + ",.heic,.heif"} onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) void attach(file); }} />
+              </label>
+            </div>
+            {uploadError && <p role="alert" className="text-[12px] text-cinnabar">{uploadError}</p>}
           </div>
         </div>
         <div className="flex items-center justify-between rounded-[12px] border border-line px-3 py-2.5">
@@ -400,18 +431,18 @@ function QuizEditor({ quiz, onChange, passMark, setPassMark }: { quiz: Q[]; onCh
           </div>
           {x.options.map((o, oi) => (
             <div key={oi} className="flex items-center gap-2 pl-1">
-              <input type="radio" checked={x.answer === oi} onChange={() => upd(i, { answer: oi })} className="accent-[var(--jade)]" aria-label="Correct answer" />
+              <input type="checkbox" checked={x.answers.includes(oi)} onChange={(e) => upd(i, { answers: e.target.checked ? [...x.answers, oi] : x.answers.filter((k) => k !== oi) })} className="size-4 shrink-0 accent-[var(--jade)]" aria-label={`Mark question ${i + 1}, option ${oi + 1} correct`} />
               <Input value={o} onChange={(e) => upd(i, { options: x.options.map((y, k) => (k === oi ? e.target.value : y)) })} placeholder={`Option ${oi + 1}`} className="h-9" />
               {x.options.length > 2 && (
-                <IconBtn label="Remove option" onClick={() => upd(i, { options: x.options.filter((_, k) => k !== oi), answer: x.answer === oi ? 0 : x.answer > oi ? x.answer - 1 : x.answer })}><X className="size-3.5" /></IconBtn>
+                <IconBtn label="Remove option" onClick={() => upd(i, { options: x.options.filter((_, k) => k !== oi), answers: x.answers.filter((k) => k !== oi).map((k) => k > oi ? k - 1 : k) })}><X className="size-3.5" /></IconBtn>
               )}
             </div>
           ))}
           <button className="pl-7 text-[12px] font-medium text-cinnabar" onClick={() => upd(i, { options: [...x.options, ""] })}>+ Add option</button>
         </div>
       ))}
-      <Button size="sm" variant="secondary" icon={<Plus className="size-3.5" />} onClick={() => onChange([...quiz, { q: "", options: ["", ""], answer: 0 }])}>Add question</Button>
-      <p className="text-[11.5px] text-mute">Select the radio button beside the correct answer.</p>
+      <Button size="sm" variant="secondary" icon={<Plus className="size-3.5" />} onClick={() => onChange([...quiz, { q: "", options: ["", ""], answers: [0] }])}>Add question</Button>
+      <p className="text-[11.5px] text-mute">Tick all correct options. Staff get credit only if they choose every correct option and no others.</p>
     </div>
   );
 }

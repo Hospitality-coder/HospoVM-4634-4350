@@ -1,4 +1,5 @@
 import { COMPLAINT_STATUSES } from "../../shared/complaints";
+import type { JourneyQuestion, JourneyResource } from "../../shared/journey-step";
 import type { JourneyPosition } from "../../shared/journey-position";
 import { sqliteTable, text, integer, real, primaryKey, index, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { user } from "./auth-schema";
@@ -555,8 +556,6 @@ export const integrations = sqliteTable("integrations", {
 
 /* ───────────── Onboarding journeys ───────────── */
 
-export type DocLink = { label: string; url: string };
-
 export const onboardingJourneys = sqliteTable("onboarding_journeys", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull(),
@@ -579,10 +578,10 @@ export const onboardingSteps = sqliteTable("onboarding_steps", {
   type: text("type").notNull(),
   title: text("title").notNull(),
   body: text("body").notNull().default(""),
-  links: text("links", { mode: "json" }).$type<DocLink[]>().notNull().default([]),
+  links: text("links", { mode: "json" }).$type<JourneyResource[]>().notNull().default([]),
   videoUrl: text("video_url"),
   courseId: integer("course_id").references(() => courses.id, { onDelete: "set null" }),
-  quiz: text("quiz", { mode: "json" }).$type<QuizQuestion[]>(),
+  quiz: text("quiz", { mode: "json" }).$type<JourneyQuestion[]>(),
   passMark: integer("pass_mark").notNull().default(80),
   required: integer("required", { mode: "boolean" }).notNull().default(true),
 });
@@ -667,7 +666,7 @@ export const leaveRequests = sqliteTable("leave_requests", {
   venueId: integer("venue_id")
     .notNull()
     .references(() => venues.id, { onDelete: "cascade" }),
-  /** annual | sick | other */
+  /** annual | sick | other | lunch_off | dinner_off */
   type: text("type").notNull().default("annual"),
   /** Custom name when type is "other", e.g. "Bereavement". */
   label: text("label"),

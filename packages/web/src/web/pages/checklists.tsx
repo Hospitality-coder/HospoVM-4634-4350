@@ -125,7 +125,7 @@ function RunModal({ cl, date, venueId, canEdit, proofEnabled, onClose }: { cl: C
       }
     >
       <div className="space-y-5">
-        <p className="text-[12px] text-mute">{proofEnabled ? "Proof photos are optional. New photos are shared privately with authorised managers for 90 days. Older device-only photos stay on this device." : "Shared photo uploads are unavailable. Older device-only photos stay on this device."}</p>
+        <p className="text-[12px] text-mute">{proofEnabled ? "Proof photos are optional. New photos are shared privately with authorised managers for 90 days. Older device-only photos stay on this device." : "Shared photo uploads are unavailable. You can still take or choose a photo, but it stays on this device and won’t be shared."}</p>
         {sections.map(([sec, items]) => (
           <div key={sec}>
             <div className="mb-2 flex items-center gap-3"><span className="eyebrow">{sec}</span><span className="gold-rule" /></div>
@@ -162,7 +162,7 @@ function RunModal({ cl, date, venueId, canEdit, proofEnabled, onClose }: { cl: C
                     photoKey={JSON.stringify([me.id, venueId, cl.id, date, i.id])} task={i.text}
                     upload={proofEnabled && !locked ? { checklistId: cl.id, venueId, date, itemId: i.id } : null}
                     saved={cl.run?.photoItems.includes(i.id) ? { runId: cl.run.id, venueId, itemId: i.id } : null}
-                    change={Object.hasOwn(proofs, i.id) ? proofs[i.id] : undefined} disabled={save.isPending}
+                    change={Object.hasOwn(proofs, i.id) ? proofs[i.id] : undefined} editable={!locked} disabled={save.isPending}
                     onChange={(photo) => setProofs((prev) => ({ ...prev, [i.id]: photo }))}
                     onBusy={(busy) => setUploading((n) => n + (busy ? 1 : -1))}
                   />

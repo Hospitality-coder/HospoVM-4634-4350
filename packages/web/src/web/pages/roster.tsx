@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearch } from "wouter";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Copy, Eye, EyeOff, ListOrdered, Plus, Send, Trash2, CalendarDays, FileSpreadsheet, Plane } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Copy, Eye, EyeOff, ListOrdered, Plus, Send, Trash2, CalendarDays, FileSpreadsheet, Plane } from "lucide-react";
 import { useArrangeLane, useCopyWeek, useCreateShift, useMyShifts, usePublishWeek, useRemoveShift, useRosterWeek, useUpdateShift } from "@/queries/roster";
 import { useVenue } from "@/lib/venue";
 import { useMe } from "@/lib/me";
 import { addDays, aud, dayLabel, num, todayISO, weekStart } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { validTakingsDate } from "../../shared/takings";
+import { isHalfDayLeave, shiftOverlapsService } from "../../shared/leave";
 import { cn } from "@/lib/utils";
 import { Avatar, Button, Card, CardHeader, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Reveal, Select, Textarea } from "@/components/ui/kit";
 import { VenueTabs } from "@/components/venue-tabs";
@@ -144,6 +145,7 @@ function RosterPage({ search }: { search: string }) {
                 <tbody>
                   {visibleStaff.map((s, index) => {
                     const mine = q.data.shifts.filter((x) => x.userId === s.id);
+                    const staffLeave = q.data.leave.filter((l) => l.userId === s.id);
                     const hrs = mine.reduce((a, x) => a + x.hours, 0);
                     return (
                       <tr key={s.id} className={cn("border-t border-line/70", s.id === me.id && "bg-gold-soft/30")}>
@@ -167,12 +169,16 @@ function RosterPage({ search }: { search: string }) {
                         </td>
                         {q.data.days.map((d) => {
                           const cell = mine.filter((x) => x.date === d);
-                          const off = q.data.leave.find((l) => l.userId === s.id && l.startDate <= d && l.endDate >= d);
+                          const sameDay = staffLeave.filter((l) => l.startDate <= d && l.endDate >= d);
+                          const fullDay = sameDay.find((l) => !isHalfDayLeave(l.type));
+                          const markers = [...(fullDay ? [fullDay] : []), ...sameDay.filter((l) => isHalfDayLeave(l.type))];
+                          const next = addDays(d, 1);
+                          const serviceLeave = [...sameDay, ...staffLeave.filter((l) => l.startDate === next)].filter((l) => isHalfDayLeave(l.type));
                           return (
                             <td key={d} className={cn("h-[58px] min-w-[110px] border-l border-line/50 p-1 align-top", d === today && "bg-cinnabar-soft/20")}>
                               <div className="flex flex-col gap-1">
-                                {off && (
-                                  <Link
+                                {markers.map((off) => (
+                                  <Link key={off.id}
                                     href={`/leave?r=${off.id}`}
                                     title={`${off.typeLabel} · ${off.status === "approved" ? "approved" : "awaiting approval"}`}
                                     className={cn(
@@ -181,12 +187,16 @@ function RosterPage({ search }: { search: string }) {
                                     )}
                                   >
                                     <Plane className="size-3 shrink-0" />
-                                    <span className="truncate">On leave · {off.typeLabel.replace(/ Leave$/, "")}{off.status === "pending" ? " ?" : ""}</span>
+                                    <span className={isHalfDayLeave(off.type) ? "leading-tight" : "truncate"}>
+                                      {isHalfDayLeave(off.type) ? `${off.typeLabel}${off.status === "pending" ? " · Pending" : ""}` : `On leave · ${off.typeLabel.replace(/ Leave$/, "")}${off.status === "pending" ? " ?" : ""}`}
+                                    </span>
                                   </Link>
-                                )}
-                                {cell.map((x) => (
-                                  <ShiftChip key={x.id} s={x} canEdit={q.data.canEdit} onClick={() => setDraft({ id: x.id, userId: x.userId, date: x.date, start: x.start, end: x.end, breakMins: x.breakMins, station: x.station, duty: x.duty, notes: x.notes ?? "" })} />
                                 ))}
+                                {cell.map((x) => {
+                                  const overlapping = serviceLeave.filter((l) => shiftOverlapsService(x.start, x.end, l.type, l.startDate === next));
+                                  const conflicts = [...new Set(overlapping.map((l) => `${l.typeLabel}${l.status === "pending" ? " (pending)" : ""}`))];
+                                  return <ShiftChip key={x.id} s={x} conflicts={conflicts} canEdit={q.data.canEdit} onClick={() => setDraft({ id: x.id, userId: x.userId, date: x.date, start: x.start, end: x.end, breakMins: x.breakMins, station: x.station, duty: x.duty, notes: x.notes ?? "" })} />;
+                                })}
                                 {q.data.canEdit && (
                                   <button
                                     onClick={() => setDraft({ userId: s.id, date: d, start: "11:00", end: "17:00", breakMins: 30, station: s.department === "Kitchen" ? "Wok" : "Floor", notes: "" })}
@@ -223,7 +233,7 @@ function RosterPage({ search }: { search: string }) {
   );
 }
 
-function ShiftChip({ s, canEdit, onClick }: { s: Shift; canEdit: boolean; onClick: () => void }) {
+function ShiftChip({ s, conflicts, canEdit, onClick }: { s: Shift; conflicts: string[]; canEdit: boolean; onClick: () => void }) {
   return (
     <button
       disabled={!canEdit}
@@ -239,6 +249,7 @@ function ShiftChip({ s, canEdit, onClick }: { s: Shift; canEdit: boolean; onClic
         {s.cost != null && <span className="tnum">{aud(s.cost)}</span>}
       </div>
       <RosterDuty duty={s.duty} />
+      {conflicts.length > 0 && <span className="mt-0.5 flex items-start gap-1 text-[10px] font-medium leading-tight text-[#794b00]"><AlertTriangle aria-hidden="true" className="size-3 shrink-0" />Overlaps {conflicts.join(", ")}</span>}
     </button>
   );
 }

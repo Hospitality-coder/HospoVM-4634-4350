@@ -8,15 +8,23 @@ import { onboardingJourneys, onboardingSteps, onboardingAssignments, onboardingH
 import { JOURNEY_POSITIONS } from "../../shared/journey-position";
 import { needAdmin, scopeVenues } from "../lib/permissions";
 
+import { journeyFileInput, journeyFileMetadata, startJourneyUpload, verifyJourneyFile } from "../lib/journey-files";
+import { correctJourneyAnswers, isJourneyLinkUrl } from "../../shared/journey-step";
+
 const linkZ = z.object({ label: z.string().min(1), url: z.string().min(1) });
-const quizZ = z.object({ q: z.string().min(1), options: z.array(z.string()).min(2), answer: z.number() });
+const quizZ = z.object({ q: z.string().trim().min(1), options: z.array(z.string()).min(2), answer: z.number().int().optional(), answers: z.array(z.number().int()).optional() })
+  .refine((q) => {
+    const ids = correctJourneyAnswers(q);
+    return q.options.filter((o) => o.trim()).length >= 2 && ids.length > 0 && new Set(ids).size === ids.length && ids.every((i) => q.options[i]?.trim());
+  }, "Tick at least one valid correct option for each question.")
+  .transform(({ q, options, ...selection }) => ({ q, options, answers: correctJourneyAnswers({ q, options, ...selection }).slice().sort((a, b) => a - b) }));
 const stepZ = z.object({
   id: z.number().optional(),
   journeyId: z.number(),
   type: z.enum(["document", "video", "course", "quiz", "acknowledge"]),
   title: z.string().min(1),
   body: z.string().default(""),
-  links: z.array(linkZ).default([]),
+  links: z.array(z.union([journeyFileInput, linkZ])).default([]),
   videoUrl: z.string().nullish(),
   courseId: z.number().nullish(),
   quiz: z.array(quizZ).nullish(),
@@ -108,10 +116,33 @@ export const onboardingAdmin = {
     return { ok: true };
   }),
 
+  resourceUpload: member.input(journeyFileMetadata.extend({ journeyId: z.number().int().positive() })).handler(async ({ context, input }) => {
+    needAdmin(context.me);
+    const { journeyId, ...file } = input;
+    if (!(await db.$count(onboardingJourneys, eq(onboardingJourneys.id, journeyId)))) throw new ORPCError("NOT_FOUND");
+    return startJourneyUpload(file, context.me.id, journeyId);
+  }),
+
   saveStep: member.input(stepZ).handler(async ({ context, input }) => {
     needAdmin(context.me);
-    const { id, ...rest } = input;
-    const data = { ...rest, videoUrl: rest.videoUrl ?? null, courseId: rest.courseId ?? null, quiz: rest.quiz ?? null };
+    const { id, links: resources, ...rest } = input;
+    const [prior] = id ? await db.select().from(onboardingSteps).where(and(eq(onboardingSteps.id, id), eq(onboardingSteps.journeyId, input.journeyId))) : [];
+    if (id && !prior) throw new ORPCError("NOT_FOUND");
+    const videoUrl = rest.videoUrl?.trim() || null;
+    const links = await Promise.all(resources.map(async (resource) => {
+      if ("url" in resource) {
+        if (!isJourneyLinkUrl(resource.url) && !prior?.links.some((l) => "url" in l && l.url === resource.url)) {
+          throw new ORPCError("BAD_REQUEST", { message: "Extra links must start with https:// or http://." });
+        }
+        return resource;
+      }
+      const { receipt, ...file } = resource;
+      if (!prior?.links.some((l) => "kind" in l && l.id === file.id && l.filename === file.filename && l.contentType === file.contentType && l.bytes === file.bytes)) {
+        await verifyJourneyFile(file, receipt, context.me.id, input.journeyId);
+      }
+      return file;
+    }));
+    const data = { ...rest, links, videoUrl: rest.type === "video" ? videoUrl : null, courseId: rest.courseId ?? null, quiz: rest.quiz ?? null };
     if (id) {
       await db.update(onboardingSteps).set(data).where(and(eq(onboardingSteps.id, id), eq(onboardingSteps.journeyId, input.journeyId)));
       return { id };

@@ -8,14 +8,15 @@ import { can, need, scopeVenues, getRoleDefaults, getModulesEnabled, type Me } f
 import { sendPush } from "../lib/push";
 import { addDays, today } from "../lib/dates";
 import { DEFAULT_ROLE_LEVELS, type Level, type Role } from "../../shared/modules";
-import { leaveDays, leaveTypeLabel } from "../../shared/leave";
+import { isHalfDayLeave, LEAVE_TYPE_VALUES, leaveDays, leaveTypeLabel } from "../../shared/leave";
+import { validTakingsDate } from "../../shared/takings";
 
 const DATE = z.string().regex(/^\d{4}-\d\d-\d\d$/);
 
 const requestZ = z
   .object({
     venueId: z.number(),
-    type: z.enum(["annual", "sick", "other"]),
+    type: z.enum(LEAVE_TYPE_VALUES),
     label: z.string().trim().max(60).nullish(),
     startDate: DATE,
     endDate: DATE,
@@ -26,6 +27,7 @@ const requestZ = z
     approveNow: z.boolean().nullish(),
   })
   .refine((v) => v.endDate >= v.startDate, { message: "End date can't be before the start date.", path: ["endDate"] })
+  .refine((v) => !isHalfDayLeave(v.type) || (v.startDate === v.endDate && validTakingsDate(v.startDate)), { message: "Lunch off and Dinner off must be on one valid date.", path: ["startDate"] })
   .refine((v) => v.type !== "other" || !!v.label, { message: "Give your leave type a name.", path: ["label"] })
   .refine((v) => leaveDays(v.startDate, v.endDate) <= 366, { message: "A single request can cover at most a year.", path: ["endDate"] });
 
@@ -110,7 +112,7 @@ async function present(me: Me, rows: Row[]) {
         typeLabel: leaveTypeLabel(r.type, r.label),
         startDate: r.startDate,
         endDate: r.endDate,
-        days: leaveDays(r.startDate, r.endDate),
+        days: leaveDays(r.startDate, r.endDate, r.type),
         reason: manage ? r.reason : "",
         status: r.status as "pending" | "approved" | "declined" | "cancelled",
         decidedBy: r.decidedBy ? (pm.get(r.decidedBy)?.name ?? "A manager") : null,

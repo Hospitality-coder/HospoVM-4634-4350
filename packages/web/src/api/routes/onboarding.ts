@@ -10,6 +10,8 @@ import {
 } from "../database/schema";
 import { need, needAdmin, type Me } from "../lib/permissions";
 import { journeyAccess, journeyState, latestStageRetry, refreshAssignment } from "../lib/onboarding";
+import { correctJourneyAnswers, matchesJourneyAnswer } from "../../shared/journey-step";
+import { journeyFileId, viewJourneyFile } from "../lib/journey-files";
 import { publicEmail } from "../../shared/identity";
 import { journeyPosition, matchingJourneyStages } from "../../shared/journey-position";
 
@@ -113,8 +115,8 @@ async function assertManages(me: Me, userId: string, level: "view" | "edit" = "v
   if (!uv.some((v) => me.venueIds.includes(v.venueId))) throw new ORPCError("FORBIDDEN", { message: "Not in your venues." });
 }
 
-function publicStep(s: typeof onboardingSteps.$inferSelect, reveal: boolean) {
-  return { ...s, quiz: s.quiz?.map((q) => ({ q: q.q, options: q.options, answer: reveal ? q.answer : -1 })) ?? null };
+function publicStep(s: typeof onboardingSteps.$inferSelect) {
+  return { ...s, quiz: s.quiz?.map((q) => ({ q: q.q, options: q.options, answer: -1, multiple: correctJourneyAnswers(q).length > 1 })) ?? null };
 }
 
 export const onboarding = {
@@ -133,7 +135,7 @@ export const onboarding = {
     return {
       journey: j, isOnboarding: fresh.isOnboarding, stageOrder: fresh.stageOrder, status: fresh.status, note: fresh.note, approvedAt: fresh.approvedAt, approver, startedAt: fresh.startedAt,
       steps: state.map((s) => ({
-        ...publicStep(s.step, false), status: s.status, score: s.progress?.score ?? null,
+        ...publicStep(s.step), status: s.status, score: s.progress?.score ?? null,
         signature: s.progress?.signature ?? null, reviewerNote: s.progress?.reviewerNote ?? null,
         completedAt: s.progress?.completedAt ?? null, courseProgress: s.courseProgress,
         courseTitle: courseList.find((c) => c.id === s.step.courseId)?.title ?? null,
@@ -141,8 +143,23 @@ export const onboarding = {
     };
   }),
 
+  resourceView: member.input(z.object({ stepId: z.number().int().positive(), fileId: journeyFileId })).handler(async ({ context, input }) => {
+    const me = context.me;
+    const [step] = await db.select().from(onboardingSteps).where(eq(onboardingSteps.id, input.stepId));
+    const file = step?.links.find((l) => "kind" in l && l.id === input.fileId);
+    if (!file || !("kind" in file)) throw new ORPCError("NOT_FOUND");
+    if (me.role !== "admin") {
+      if (!(await db.$count(onboardingAssignments, currentStage(me.id, step.journeyId)))) throw new ORPCError("NOT_FOUND");
+      if (step.courseId != null) {
+        const [course] = await db.select({ audience: courses.audience }).from(courses).where(eq(courses.id, step.courseId));
+        if (course && !canSeeCourseAudience(me.role, course.audience)) throw new ORPCError("NOT_FOUND");
+      }
+    }
+    return { url: await viewJourneyFile(file) };
+  }),
+
   completeStep: member
-    .input(z.object({ stepId: z.number(), stageStartedAt: z.number().int().nullable().optional(), answers: z.array(z.number()).optional(), signature: z.string().optional() }))
+    .input(z.object({ stepId: z.number(), stageStartedAt: z.number().int().nullable().optional(), answers: z.array(z.union([z.number().int(), z.array(z.number().int())])).optional(), signature: z.string().optional() }))
     .handler(async ({ context, input }) => {
       const me = context.me;
       const result = await db.transaction(async (tx) => {
@@ -160,7 +177,7 @@ export const onboarding = {
         if (s.type === "quiz") {
           const qs = s.quiz ?? [];
           const ans = input.answers ?? [];
-          const right = qs.filter((q, i) => ans[i] === q.answer).length;
+          const right = qs.filter((q, i) => matchesJourneyAnswer(q, ans[i])).length;
           score = qs.length ? Math.round((right / qs.length) * 100) : 100;
           if (score < s.passMark) return { passed: false as const, score, passMark: s.passMark, status: a.status, journeyId: a.journeyId };
         }
