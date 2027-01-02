@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Check, CheckCircle2, ClipboardList, Clock, Minus, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, CheckCircle2, ClipboardList, Clock, Minus, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useChecklistsToday, useChecklistHistory, useChecklistHistoryDetail, useSaveRun, useSaveChecklist, useRemoveChecklist } from "@/queries/hub";
 import { useVenue } from "@/lib/venue";
 import { addDays, dayLabel, dateTime, todayISO } from "@/lib/format";
@@ -32,7 +32,7 @@ export default function Checklists() {
         actions={
           <>
             <VenueTabs />
-            {q.data?.canEdit && <Button icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New checklist</Button>}
+            {firstVenueId > 0 && q.data?.canCreate && <Button icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New checklist</Button>}
           </>
         }
       />
@@ -68,7 +68,7 @@ export default function Checklists() {
                       <div className="mt-3 flex items-center justify-between">
                         <span className="text-[11.5px] text-mute">{submitted && c.run ? `${c.run.by ?? "—"} · ${dateTime(c.run.submittedAt)}` : `${answered}/${c.items.length}`}</span>
                         <div className="flex gap-1">
-                          {q.data.canEdit && <Button size="sm" variant="ghost" icon={<Pencil className="size-3.5" />} onClick={() => setEditing(c)} aria-label="Edit checklist" />}
+                          {c.canEditTemplate && <Button size="sm" variant="ghost" icon={<Pencil className="size-3.5" />} onClick={() => setEditing(c)} aria-label="Edit checklist" />}
                           <Button size="sm" variant={submitted ? "secondary" : "ink"} onClick={() => setOpenId(c.id)}>{submitted ? "View" : answered ? "Continue" : "Start"}</Button>
                         </div>
                       </div>
@@ -81,7 +81,7 @@ export default function Checklists() {
         </>
       )}
       {open && q.data && <RunModal key={`${firstVenueId}:${open.id}:${date}`} cl={open} date={date} venueId={firstVenueId} canEdit={q.data.canEdit} proofEnabled={q.data.proofEnabled} onClose={() => setOpenId(null)} />}
-      {editing && <EditModal cl={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && q.data && <EditModal key={`${firstVenueId}:${editing === "new" ? "new" : editing.id}`} cl={editing === "new" ? null : editing} selectedVenueId={firstVenueId} canDesign={q.data.canDesign} onClose={() => setEditing(null)} />}
     </div>
   );
 }
@@ -177,62 +177,73 @@ function RunModal({ cl, date, venueId, canEdit, proofEnabled, onClose }: { cl: C
   );
 }
 
-function EditModal({ cl, onClose }: { cl: CL | null; onClose: () => void }) {
+type TaskDraft = { id: string; text: string };
+type CategoryDraft = { id: string; label: string; tasks: TaskDraft[] };
+const newTask = (text = ""): TaskDraft => ({ id: crypto.randomUUID(), text });
+function reordered<T>(rows: T[], index: number, by: number) {
+  const next = [...rows];
+  const target = index + by;
+  if (target >= 0 && target < next.length) [next[index], next[target]] = [next[target]!, next[index]!];
+  return next;
+}
+
+function EditModal({ cl, selectedVenueId, canDesign, onClose }: { cl: CL | null; selectedVenueId: number; canDesign: boolean; onClose: () => void }) {
   const { venues } = useVenue();
   const save = useSaveChecklist();
   const del = useRemoveChecklist();
   const [name, setName] = useState(cl?.name ?? "");
-  const [venueId, setVenueId] = useState<number>(cl?.venueId ?? 0);
+  const venueId = cl ? cl.venueId : selectedVenueId;
   const [dueTime, setDueTime] = useState(cl?.dueTime ?? "10:00");
   const [active, setActive] = useState(cl?.active ?? true);
-  const [items, setItems] = useState(cl?.items ?? [{ id: crypto.randomUUID().slice(0, 8), text: "", section: "General" }]);
-  const upd = (i: number, p: Partial<(typeof items)[number]>) => setItems(items.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const [categories, setCategories] = useState<CategoryDraft[]>(() => cl ? cl.categories.map((label) => ({
+    id: crypto.randomUUID(), label, tasks: cl.items.filter((item) => (item.section || "General") === label),
+  })) : [{ id: crypto.randomUUID(), label: "General", tasks: [newTask()] }]);
+  const labels = categories.map((c) => c.label.trim());
+  const items = categories.flatMap((c, i) => c.tasks.flatMap((t) => t.text.trim() ? [{ ...t, text: t.text.trim(), section: labels[i] ?? "General" }] : []));
+  const valid = name.trim() && dueTime && labels.every(Boolean) && new Set(labels.map((l) => l.toLowerCase())).size === labels.length && items.length;
+  const updateCategory = (index: number, patch: Partial<CategoryDraft>) => setCategories((current) => current.map((c, i) => i === index ? { ...c, ...patch } : c));
+  const addCategory = () => setCategories((current) => [...current, { id: crypto.randomUUID(), label: "", tasks: [] }]);
+  const moveTask = (task: TaskDraft, source: string, target: string) => setCategories((current) => current.map((c) => c.id === source ? { ...c, tasks: c.tasks.filter((t) => t.id !== task.id) } : c.id === target ? { ...c, tasks: [...c.tasks, task] } : c));
   return (
-    <Modal
-      open
-      wide
-      onClose={onClose}
-      eyebrow="Checklist template"
-      title={cl ? "Edit checklist" : "New checklist"}
-      footer={
-        <>
-          {cl && <Button variant="danger" className="mr-auto" icon={<Trash2 className="size-4" />} loading={del.isPending} onClick={() => del.mutate({ id: cl.id }, { onSuccess: onClose })}>Delete</Button>}
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button
-            loading={save.isPending}
-            disabled={!name || !items.filter((i) => i.text.trim()).length}
-            onClick={() => save.mutate({ id: cl?.id, name, venueId: venueId || null, dueTime, active, items: items.filter((i) => i.text.trim()) }, { onSuccess: onClose })}
-          >
-            Save
-          </Button>
-        </>
-      }
-    >
+    <Modal open wide onClose={onClose} eyebrow="Checklist template" title={cl ? "Edit checklist" : "New checklist"} footer={<>
+      {cl && canDesign && <Button variant="danger" className="mr-auto" icon={<Trash2 className="size-4" />} loading={del.isPending} onClick={() => {
+        if (window.confirm(`Delete ${cl.name}? Templates with run history cannot be deleted.`)) del.mutate({ id: cl.id }, { onSuccess: onClose });
+      }}>Delete</Button>}
+      <Button variant="secondary" onClick={onClose}>Cancel</Button>
+      <Button loading={save.isPending} disabled={!valid} onClick={() => save.mutate({ id: cl?.id, name, venueId, dueTime, active, categories: labels, items }, { onSuccess: onClose })}>Save</Button>
+    </>}>
       <div className="grid gap-4">
-        <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Opening — front of house" /></Field>
+        <Field label="Name"><Input value={name} disabled={!!cl && !canDesign} onChange={(e) => setName(e.target.value)} placeholder="Opening — front of house" /></Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Venue">
-            <Select value={venueId} onChange={(e) => setVenueId(Number(e.target.value))}>
-              <option value={0}>All venues</option>
-              {venues.map((v) => <option key={v.id} value={v.id}>{v.shortName}</option>)}
-            </Select>
-          </Field>
-          <Field label="Due by"><Input type="time" value={dueTime} onChange={(e) => setDueTime(e.target.value)} /></Field>
+          <Field label="Venue"><Input readOnly value={venueId == null ? "All venues (shared)" : venues.find((v) => v.id === venueId)?.shortName ?? "Selected venue"} /></Field>
+          <Field label="Due by"><Input type="time" value={dueTime} disabled={!!cl && !canDesign} onChange={(e) => setDueTime(e.target.value)} /></Field>
         </div>
-        <div className="flex items-center justify-between rounded-[10px] border border-line px-3 py-2.5 text-[13px]">Active <Toggle checked={active} onChange={setActive} /></div>
-        <div>
-          <div className="mb-2 text-[12px] font-medium text-ink/80">Checks</div>
-          <div className="space-y-1.5">
-            {items.map((it, i) => (
-              <div key={it.id} className="flex gap-2">
-                <Input value={it.section} onChange={(e) => upd(i, { section: e.target.value })} className="w-36 shrink-0" placeholder="Section" />
-                <Input value={it.text} onChange={(e) => upd(i, { text: e.target.value })} placeholder="e.g. Cool room below 5°C" />
-                <Button variant="ghost" size="sm" className="h-9" icon={<Trash2 className="size-3.5" />} onClick={() => setItems(items.filter((_, j) => j !== i))} aria-label="Remove" />
-              </div>
-            ))}
-          </div>
-          <Button size="sm" variant="secondary" className="mt-2" icon={<Plus className="size-3.5" />} onClick={() => setItems([...items, { id: crypto.randomUUID().slice(0, 8), text: "", section: items[items.length - 1]?.section ?? "General" }])}>Add check</Button>
+        {canDesign && <div className="flex items-center justify-between rounded-[10px] border border-line px-3 py-2.5 text-[13px]">Active <Toggle checked={active} onChange={setActive} /></div>}
+        <div className="flex items-center justify-between gap-3">
+          <span className="eyebrow">Categories and tasks</span>
+          {canDesign && <Button size="sm" variant="secondary" icon={<Plus className="size-3.5" />} onClick={addCategory}>Add category</Button>}
         </div>
+        {categories.map((cat, i) => <div key={cat.id} className="space-y-3 rounded-[12px] border border-line bg-paper-2/40 p-3">
+          {canDesign ? <div className="flex items-center gap-1">
+            <Input aria-label={`Category ${i + 1} name`} placeholder="Category name" value={cat.label} onChange={(e) => updateCategory(i, { label: e.target.value })} />
+            <Button size="sm" variant="ghost" aria-label={`Move category ${i + 1} up`} icon={<ArrowUp className="size-3.5" />} disabled={i === 0} onClick={() => setCategories(reordered(categories, i, -1))} />
+            <Button size="sm" variant="ghost" aria-label={`Move category ${i + 1} down`} icon={<ArrowDown className="size-3.5" />} disabled={i === categories.length - 1} onClick={() => setCategories(reordered(categories, i, 1))} />
+            <Button size="sm" variant="ghost" aria-label={`Remove empty category ${i + 1}`} icon={<Trash2 className="size-3.5" />} disabled={!!cat.tasks.length || categories.length === 1} onClick={() => setCategories(categories.filter((c) => c.id !== cat.id))} />
+          </div> : <p className="text-[13px] font-semibold">{cat.label}</p>}
+          {cat.tasks.map((task, j) => <div key={task.id} className="flex flex-wrap items-center gap-1">
+            <Input className="min-w-36 flex-1" aria-label={`Task ${j + 1} in ${cat.label || `category ${i + 1}`}`} value={task.text} onChange={(e) => updateCategory(i, { tasks: cat.tasks.map((t) => t.id === task.id ? { ...t, text: e.target.value } : t) })} placeholder="e.g. Check the cool room temperature" />
+            {canDesign && <>
+              <Button size="sm" variant="ghost" aria-label={`Move task ${j + 1} up`} icon={<ArrowUp className="size-3.5" />} disabled={j === 0} onClick={() => updateCategory(i, { tasks: reordered(cat.tasks, j, -1) })} />
+              <Button size="sm" variant="ghost" aria-label={`Move task ${j + 1} down`} icon={<ArrowDown className="size-3.5" />} disabled={j === cat.tasks.length - 1} onClick={() => updateCategory(i, { tasks: reordered(cat.tasks, j, 1) })} />
+              <Button size="sm" variant="ghost" aria-label={`Remove task ${j + 1}`} icon={<Trash2 className="size-3.5" />} onClick={() => updateCategory(i, { tasks: cat.tasks.filter((t) => t.id !== task.id) })} />
+              {categories.length > 1 && <Select className="w-auto max-w-full" aria-label={`Move task ${j + 1} to another category`} value="" onChange={(e) => moveTask(task, cat.id, e.target.value)}>
+                <option value="" disabled>Move to…</option>
+                {categories.filter((c) => c.id !== cat.id).map((c) => <option key={c.id} value={c.id}>{c.label || "Untitled category"}</option>)}
+              </Select>}
+            </>}
+          </div>)}
+          <Button size="sm" variant="secondary" icon={<Plus className="size-3.5" />} onClick={() => updateCategory(i, { tasks: [...cat.tasks, newTask()] })}>Add task</Button>
+        </div>)}
       </div>
     </Modal>
   );

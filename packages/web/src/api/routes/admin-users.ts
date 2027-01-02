@@ -56,7 +56,7 @@ const profileFields = {
   position: z.string().min(1),
   department: z.string().min(1),
   team: z.enum(PROFILE_TEAMS).optional(),
-  hourlyRate: z.number().min(0).optional(),
+  hourlyRate: z.number().min(0).nullish(),
   employmentType: z.string().optional(),
   startDate: z.string().nullish(),
   venueIds: z.array(z.number()),
@@ -134,7 +134,7 @@ export const adminUsers = {
         await db.insert(profiles).values({
           userId: id, role: input.role, position: input.position, department: input.department,
           team: teamViewsEnabled() ? input.team : undefined,
-          hourlyRate: input.hourlyRate ?? 30, employmentType: input.employmentType ?? "Casual",
+          hourlyRate: input.hourlyRate ?? null, employmentType: input.employmentType ?? "Casual",
           startDate: input.startDate ?? null, primaryVenueId: input.venueIds[0] ?? null,
           avatarColor: COLORS[Math.floor(Math.random() * COLORS.length)], mustChangePassword: requireChange,
         });

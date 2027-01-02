@@ -65,7 +65,7 @@ export const profiles = sqliteTable("profiles", {
   department: text("department").notNull().default("FOH"),
   team: text("team").$type<ProfileTeam>(),
   phone: text("phone"),
-  hourlyRate: real("hourly_rate").notNull().default(30),
+  hourlyRate: real("hourly_rate"),
   employmentType: text("employment_type").notNull().default("Casual"),
   startDate: text("start_date"),
   primaryVenueId: integer("primary_venue_id").references(() => venues.id),
@@ -483,6 +483,7 @@ export const checklists = sqliteTable("checklists", {
   name: text("name").notNull(),
   venueId: integer("venue_id").references(() => venues.id, { onDelete: "cascade" }),
   dueTime: text("due_time").notNull().default("09:00"),
+  categories: text("categories", { mode: "json" }).$type<string[]>(),
   items: text("items", { mode: "json" }).$type<ChecklistItem[]>().notNull(),
   active: integer("active", { mode: "boolean" }).notNull().default(true),
 });

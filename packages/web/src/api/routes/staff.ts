@@ -160,12 +160,12 @@ export const staff = {
     }),
 
   updateProfile: member
-    .input(z.object({ id: z.string(), position: z.string(), department: z.string(), employmentType: z.string(), hourlyRate: z.number().nullish() }))
+    .input(z.object({ id: z.string(), position: z.string(), department: z.string(), employmentType: z.string(), hourlyRate: z.number().min(0).nullish() }))
     .handler(async ({ context, input }) => {
       need(context.me, "staff", "edit");
       await assertCanSee(context.me, input.id);
       const set: Record<string, unknown> = { position: input.position, department: input.department, employmentType: input.employmentType };
-      if (input.hourlyRate != null && can(context.me, "wages", "edit")) set.hourlyRate = input.hourlyRate;
+      if (input.hourlyRate !== undefined && can(context.me, "wages", "edit")) set.hourlyRate = input.hourlyRate;
       await db.update(profiles).set(set).where(eq(profiles.userId, input.id));
       return { ok: true };
     }),

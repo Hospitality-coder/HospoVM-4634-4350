@@ -3,7 +3,7 @@ import { drivePreview } from "../../shared/drive-file";
 import { ExternalLink, FileText, Film, HardDrive } from "lucide-react";
 
 /** Turns YouTube / Vimeo / Drive links into embeddable URLs. */
-export function embedUrl(url: string): { kind: "iframe" | "video"; src: string } {
+export function embedUrl(url: string): PlayerSource {
   const yt = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([\w-]{6,})/);
   if (yt) return { kind: "iframe", src: `https://www.youtube.com/embed/${yt[1]}` };
   const vimeo = url.match(/vimeo\.com\/(\d+)/);
@@ -14,13 +14,39 @@ export function embedUrl(url: string): { kind: "iframe" | "video"; src: string }
 }
 
 export function VideoEmbed({ url }: { url: string }) {
-  const e = embedUrl(url);
+  return <VideoPlayer source={embedUrl(url)} />;
+}
+
+type PlayerSource = { kind: "iframe" | "video"; src: string };
+
+export function linkedVideo(raw: string): PlayerSource | null {
+  let url: URL;
+  try { url = new URL(raw); } catch { return null; }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
+  const host = url.hostname;
+  const path = url.pathname.split("/");
+  const youtubeId = host === "youtu.be" ? path[1] :
+    ["youtube.com", "www.youtube.com", "m.youtube.com", "www.youtube-nocookie.com"].includes(host)
+      ? path[1] === "watch" ? url.searchParams.get("v") : ["embed", "shorts", "live"].includes(path[1]) ? path[2] : null
+      : null;
+  if (youtubeId && /^[\w-]{11}$/.test(youtubeId)) return { kind: "iframe", src: `https://www.youtube.com/embed/${youtubeId}` };
+  const vimeoId = host === "player.vimeo.com" && path[1] === "video" ? path[2] : ["vimeo.com", "www.vimeo.com"].includes(host) ? path[1] : null;
+  if (vimeoId && /^\d+$/.test(vimeoId)) {
+    const src = new URL(`https://player.vimeo.com/video/${vimeoId}`);
+    const hash = url.searchParams.get("h") ?? (host === "player.vimeo.com" ? null : path[2]);
+    if (hash && /^[\da-z]+$/i.test(hash)) src.searchParams.set("h", hash);
+    return { kind: "iframe", src: src.href };
+  }
+  return /\.(?:mp4|webm|ogv|mov|m4v)$/i.test(url.pathname) ? { kind: "video", src: url.href } : null;
+}
+
+export function VideoPlayer({ source, title = "Video", lazy = false }: { source: PlayerSource; title?: string; lazy?: boolean }) {
   return (
     <div className="aspect-video overflow-hidden rounded-[12px] bg-ink">
-      {e.kind === "iframe" ? (
-        <iframe src={e.src} className="size-full" allow="accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture" allowFullScreen title="Video" />
+      {source.kind === "iframe" ? (
+        <iframe src={source.src} loading={lazy ? "lazy" : undefined} className="size-full" allow="accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture" allowFullScreen title={title} />
       ) : (
-        <video src={e.src} controls aria-label="Video" className="size-full">
+        <video src={source.src} controls preload={lazy ? "metadata" : undefined} aria-label={title} className="size-full">
           <track kind="captions" />
         </video>
       )}

@@ -267,7 +267,7 @@ function StepBody({ step, onDone, locked, stageStartedAt }: { step: Step; stageS
       {step.type === "video" && step.videoUrl && <VideoEmbed url={step.videoUrl} />}
       {stepVideo && "kind" in stepVideo && <ResourceFile key={stepVideo.id} file={stepVideo} stepId={step.id} primary />}
       {step.body && <Prose text={step.body} />}
-      <JourneyResources stepId={step.id} resources={step.links.filter((r) => r !== stepVideo)} />
+      <JourneyResources stepId={step.id} resources={step.links.filter((r) => r !== stepVideo)} precedingVideos={Number(step.type === "video" && !!step.videoUrl) + Number(!!stepVideo)} />
 
       {step.type === "course" && (
         <div className="rounded-[12px] border border-line bg-paper-2/50 p-4">

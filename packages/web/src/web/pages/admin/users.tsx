@@ -336,7 +336,7 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
     position: u?.position ?? "Team Member",
     department: u?.department ?? "FOH",
     team: u?.team ?? null as ProfileTeam | null,
-    hourlyRate: u?.hourlyRate ?? 30,
+    hourlyRate: u?.hourlyRate ?? "",
     employmentType: u?.employmentType ?? "Casual",
     startDate: u?.startDate ?? "",
     venueIds: u?.venueIds ?? (venues[0] ? [venues[0].id] : []),
@@ -355,7 +355,7 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
   const toggleVenue = (id: number) => set("venueIds", f.venueIds.includes(id) ? f.venueIds.filter((x) => x !== id) : [...f.venueIds, id]);
   const payload = {
     ...(teamViews ? { team: profileTeam(f.team, f.department) } : {}),
-    name: f.name, role: f.role, position: f.position, department: f.department, hourlyRate: f.hourlyRate,
+    name: f.name, role: f.role, position: f.position, department: f.department, hourlyRate: f.hourlyRate === "" ? null : f.hourlyRate,
     employmentType: f.employmentType, startDate: f.startDate || null, venueIds: f.role === "admin" ? venues.map((v) => v.id) : f.venueIds,
   };
   const pending = create.isPending || update.isPending;
@@ -422,7 +422,7 @@ function UserModal({ u, onClose }: { u: U | null; onClose: () => void }) {
             {["Casual", "Part-time", "Full-time", "Salaried"].map((d) => <option key={d}>{d}</option>)}
           </Select>
         </Field>
-        <Field label="Hourly rate (AUD)"><Input type="number" min={0} step="0.01" value={f.hourlyRate} onChange={(e) => set("hourlyRate", Number(e.target.value))} /></Field>
+        <Field label="Hourly rate (AUD)"><Input type="number" min={0} step="0.01" value={f.hourlyRate} onChange={(e) => set("hourlyRate", e.target.value === "" ? "" : Number(e.target.value))} /></Field>
         <Field label="Start date"><Input type="date" value={f.startDate} onChange={(e) => set("startDate", e.target.value)} /></Field>
         {f.role !== "admin" && (
           <Field label={f.role === "manager" ? "Venues they manage" : "Venues they work at"} className="sm:col-span-2">

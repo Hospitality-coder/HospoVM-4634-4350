@@ -1,0 +1,10 @@
+# Venue checklist and hourly-rate release
+
+The preview uses an isolated database. Do not use it as a migration source or copy its data into production.
+
+1. Before publishing, take a restorable backup of the target database. Rehearse `venue-checklist-and-hourly-rate.sql` on an isolated copy of that backup using the target dialect and migration runner; the script must execute on one connection in a single transaction. It is not rerunnable.
+2. Verify that `profiles.hourly_rate` is still `NOT NULL` and that `checklists.categories` does not exist. Compare the live `profiles` definition against the migration, including constraints, dependent views, foreign keys pointing to `profiles`, custom indexes and triggers. Stop if the schema differs; the table rebuild must preserve any additional schema objects and must not cascade to dependent data. Check for an abandoned `profiles_new` table before running.
+3. Pause writes for the migration and cutover. Record the profile rows (including existing rates), original checklist columns, and checklist run/detail rows in the protected backup. After migrating, verify they are unchanged and foreign-key checks show no new violations. Confirm `hourly_rate` is nullable with no default and `categories` is present.
+4. Publish the corresponding app build before reopening writes. Smoke-test with designated test accounts: a new profile with no rate stores `NULL`; published rates are unchanged; managers can save tasks only at assigned venues; admins can design and reorder categories. Existing shared templates retain their venue scope.
+
+Do not roll back by replacing `NULL` with zero: that would make unentered rates appear to be actual rates. If cutover fails before writes reopen, use the verified pre-release backup and the previous matching app version.

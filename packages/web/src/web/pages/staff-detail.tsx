@@ -166,7 +166,7 @@ function CompletionList({ title, icon: Icon, items, empty }: { title: string; ic
 function ProfileModal({ m, onClose }: { m: Member; onClose: () => void }) {
   const save = useUpdateProfile();
   const can = useCan();
-  const [f, setF] = useState({ position: m.position, department: m.department, employmentType: m.employmentType, hourlyRate: m.hourlyRate ?? 0 });
+  const [f, setF] = useState({ position: m.position, department: m.department, employmentType: m.employmentType, hourlyRate: m.hourlyRate ?? "" });
   return (
     <Modal
       open
@@ -176,7 +176,7 @@ function ProfileModal({ m, onClose }: { m: Member; onClose: () => void }) {
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button loading={save.isPending} onClick={() => save.mutate({ id: m.id, ...f, hourlyRate: can("wages", "edit") ? f.hourlyRate : null }, { onSuccess: onClose })}>
+          <Button loading={save.isPending} onClick={() => save.mutate({ id: m.id, ...f, hourlyRate: can("wages", "edit") ? (f.hourlyRate === "" ? null : f.hourlyRate) : undefined }, { onSuccess: onClose })}>
             Save
           </Button>
         </>
@@ -195,7 +195,7 @@ function ProfileModal({ m, onClose }: { m: Member; onClose: () => void }) {
           </Select>
         </Field>
         {can("wages", "edit") && (
-          <Field label="Hourly rate (AUD)"><Input type="number" step="0.01" value={f.hourlyRate} onChange={(e) => setF({ ...f, hourlyRate: Number(e.target.value) })} /></Field>
+          <Field label="Hourly rate (AUD)"><Input type="number" min={0} step="0.01" value={f.hourlyRate} onChange={(e) => setF({ ...f, hourlyRate: e.target.value === "" ? "" : Number(e.target.value) })} /></Field>
         )}
       </div>
     </Modal>

@@ -391,8 +391,8 @@ function StepModal({ journeyId, s, onClose }: { journeyId: number; s: S | null; 
         {type === "quiz" && <QuizEditor quiz={quiz} onChange={setQuiz} passMark={passMark} setPassMark={setPassMark} />}
 
         <div>
-          <div className="mb-2 flex items-center gap-3"><span className="eyebrow">Extra links</span><span className="gold-rule" /></div>
-          <p className="mb-2 text-[12px] text-mute">Optional resources. Photos and PDFs up to 20 MB; videos up to 100 MB. Uploaded files are private to assigned learners and admins.</p>
+          <div className="mb-2 flex items-center gap-3"><span className="eyebrow">Additional Resources</span><span className="gold-rule" /></div>
+          <p className="mb-2 text-[12px] text-mute">YouTube, Vimeo and direct video links show a player in the Journey, in the order you add them. Photos and PDFs up to 20 MB; videos up to 100 MB. Uploaded files are private to assigned learners and admins.</p>
           <div className="space-y-2">
             {links.map((l, i) => (type === "video" && l === stepVideo ? null : (
               <div key={"kind" in l ? l.id : i} className="flex items-center gap-2">

@@ -21,6 +21,12 @@ const proofBucket = () => process.env.CHECKLIST_PROOF_BUCKET ?? "";
 const proofReady = () => Boolean(proofBucket()) && process.env.CHECKLIST_PROOF_RETENTION_READY === "true";
 const proofKey = (id: string) => `${prefix}${id}.jpg`;
 const canReview = (me: Me) => me.role !== "staff" && can(me, "checklists", "edit");
+const canDesign = (me: Me) => me.role === "admin";
+const categoriesFor = (c: Pick<typeof cl.$inferSelect, "categories" | "items">) =>
+  [...new Set([...(c.categories ?? []), ...c.items.map((i) => i.section || "General")])];
+function needTemplateEditor(me: Me) {
+  if (!canReview(me)) throw new ORPCError("FORBIDDEN");
+}
 const proofMsRemaining = (date: Date) => date.getTime() + REVIEW_TTL - Date.now();
 const applies = (c: typeof cl.$inferSelect, venueId: number, me: Me) => (c.venueId == null || c.venueId === venueId) && (c.active || can(me, "checklists", "edit"));
 function needReview(me: Me) {
@@ -46,6 +52,8 @@ export const checklists = {
       date: d, canReview: canReview(context.me),
       proofEnabled: proofReady(),
       canEdit: can(context.me, "checklists", "edit"),
+      canCreate: canReview(context.me),
+      canDesign: canDesign(context.me),
       items: list.sort((a, b) => a.dueTime.localeCompare(b.dueTime)).map((c) => {
         const run = runs.find((r) => r.r.checklistId === c.id);
         const detail = details.find((x) => x.runId === run?.r.id);
@@ -53,7 +61,7 @@ export const checklists = {
           const proof = proofLookup.get(id);
           return proof && (canReview(context.me) || proof.userId === context.me.id) && proofMsRemaining(proof.createdAt) > 1000 ? [itemId] : [];
         });
-        return { ...c, run: run ? { ...run.r, by: run.name, answeredAt: detail?.answeredAt ?? {}, photoItems } : null };
+        return { ...c, categories: categoriesFor(c), canEditTemplate: canDesign(context.me) || (canReview(context.me) && c.venueId !== null), run: run ? { ...run.r, by: run.name, answeredAt: detail?.answeredAt ?? {}, photoItems } : null };
       }),
     };
   }),
@@ -184,19 +192,50 @@ export const checklists = {
   }),
 
   save: member
-    .input(z.object({ id: z.number().optional(), name: z.string().min(1), venueId: z.number().nullish(), dueTime: z.string(), items: z.array(itemZ).min(1), active: z.boolean().default(true) }))
-    .handler(async ({ context, input }) => {
-      need(context.me, "checklists", "edit");
-      const { id, ...rest } = input;
-      const data = { ...rest, venueId: rest.venueId ?? null };
-      const [row] = id ? await db.update(cl).set(data).where(eq(cl.id, id)).returning({ id: cl.id })
-        : await db.insert(cl).values(data).returning({ id: cl.id });
-      return { ok: true, id: row?.id, changed: !!row };
+    .input(z.object({ id: venueZ.optional(), name: z.string().trim().min(1), venueId: venueZ.nullish(), dueTime: z.string(),
+      categories: z.array(z.string().trim().min(1)).min(1), items: z.array(itemZ).min(1), active: z.boolean().default(true) }))
+    .handler(async ({ context: { me }, input }) => {
+      needTemplateEditor(me);
+      return db.transaction(async (tx) => {
+        const old = input.id ? (await tx.select().from(cl).where(eq(cl.id, input.id)))[0] : undefined;
+        if (input.id && !old) throw new ORPCError("NOT_FOUND");
+        const venueId = input.venueId ?? null;
+        if (old ? venueId !== old.venueId : !venueId) throw new ORPCError("BAD_REQUEST", { message: "New checklists need a venue. Existing templates stay at their original venue." });
+        if (venueId) scopeVenues(me, venueId);
+        else if (!canDesign(me)) throw new ORPCError("FORBIDDEN", { message: "Only admins can edit shared checklists." });
+        const { name, dueTime, active, categories } = input;
+        const items = input.items.map((item) => ({ ...item, text: item.text.trim(), section: item.section || "General" }));
+        const categorySet = new Set(categories.map((label) => label.toLowerCase()));
+        if (categorySet.size !== categories.length || new Set(items.map((i) => i.id)).size !== items.length || items.some((i) => !i.id || !i.text || !categories.includes(i.section))) {
+          throw new ORPCError("BAD_REQUEST", { message: "Use unique category names and assign each task to a category." });
+        }
+        if (!canDesign(me)) {
+          const before = old ? categoriesFor(old) : ["General"];
+          const oldIds = new Set(old?.items.map((i) => i.id));
+          const same = (a: unknown[], b: unknown[]) => JSON.stringify(a) === JSON.stringify(b);
+          const taskStructureUnchanged = before.every((label) => {
+            const existing = old?.items.filter((i) => (i.section || "General") === label).map((i) => i.id) ?? [];
+            return same(existing, items.filter((i) => i.section === label).slice(0, existing.length).map((i) => i.id));
+          }) && items.filter((i) => oldIds.has(i.id)).length === oldIds.size;
+          if (!same(before, categories) || !taskStructureUnchanged || (old && (old.name !== name || old.dueTime !== dueTime || old.active !== active))) {
+            throw new ORPCError("FORBIDDEN", { message: "Managers can edit task text and add tasks; only admins can change the template layout or settings." });
+          }
+        }
+        const orderedItems = categories.flatMap((label) => items.filter((i) => i.section === label));
+        const data = { name, dueTime, active, categories, items: orderedItems, venueId };
+        const [row] = input.id ? await tx.update(cl).set(data).where(eq(cl.id, input.id)).returning({ id: cl.id })
+          : await tx.insert(cl).values(data).returning({ id: cl.id });
+        return { ok: true, id: row?.id, changed: !!row };
+      });
     }),
 
-  remove: member.input(z.object({ id: z.number() })).handler(async ({ context, input }) => {
-    need(context.me, "checklists", "edit");
-    const [row] = await db.delete(cl).where(eq(cl.id, input.id)).returning({ venueId: cl.venueId });
-    return { ok: true, venueId: row?.venueId, changed: !!row };
+  remove: member.input(z.object({ id: z.number() })).handler(async ({ context: { me }, input }) => {
+    if (!canDesign(me)) throw new ORPCError("FORBIDDEN");
+    return db.transaction(async (tx) => {
+      const [existingRun] = await tx.select({ id: checklistRuns.id }).from(checklistRuns).where(eq(checklistRuns.checklistId, input.id)).limit(1);
+      if (existingRun) throw new ORPCError("CONFLICT", { message: "This checklist has run history. Turn off Active to archive it instead." });
+      const [row] = await tx.delete(cl).where(eq(cl.id, input.id)).returning({ venueId: cl.venueId });
+      return { ok: true, venueId: row?.venueId, changed: !!row };
+    });
   }),
 };

@@ -79,3 +79,9 @@ Keep the venue switcher and three venue records. Add compact All teams / FOH / B
 
 ### Staff completion record and Journey video
 Replace the fixed staff profile path with Courses and Journeys completion lists, using existing paper cards, quiet date labels and jade status pills. Give Journey Tracker the same quick team tabs as Plan B pages, while retaining its drill-down controls. Place Upload MP4 beside the existing Video URL in the Video step editor and leave optional links/files below. Play the private upload as main step content using the existing signed resource access; no video assets ship with the app.
+
+### Journey additional resources
+Use “Additional Resources” in the learner view and Builder. Keep saved order and the existing step layout. Show supported linked videos in the same rounded 16:9 player below the main content, with a small video number, the saved label and an external fallback. Other links and private file controls stay unchanged. Keep the Required toggle and completion flow as they are.
+
+### Venue checklist editor
+Keep the daily and history screens. Create templates for the selected venue. Group tasks into paper category cards: admins can add, rename and move categories and move tasks; managers can edit and append tasks within categories. Preserve legacy shared templates and protected submission history. New staff forms show a blank hourly-rate input.

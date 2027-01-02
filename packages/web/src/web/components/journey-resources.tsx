@@ -2,14 +2,28 @@ import { useState } from "react";
 import { ExternalLink, FileText, Film, Image } from "lucide-react";
 import { isJourneyLinkUrl, journeyFileKind, type JourneyResource, type JourneyFile } from "../../shared/journey-step";
 import { client, errMsg } from "@/lib/api";
-import { LinkList } from "./media";
+import { linkedVideo, LinkList, VideoPlayer } from "./media";
 
-export function JourneyResources({ stepId, resources }: { stepId: number; resources: JourneyResource[] }) {
+export function JourneyResources({ stepId, resources, precedingVideos }: { stepId: number; resources: JourneyResource[]; precedingVideos: number }) {
   const visible = resources.filter((r) => !("url" in r) || isJourneyLinkUrl(r.url));
   if (!visible.length) return null;
-  return <div className="space-y-2">
-    <p className="eyebrow">Extra resources · optional</p>
-    {visible.map((r, i) => "url" in r ? <LinkList key={i} links={[r]} /> : <ResourceFile key={`${r.id}:${i}`} file={r} stepId={stepId} />)}
+  let videoNumber = precedingVideos;
+  return <div className="space-y-3">
+    <p className="eyebrow">Additional Resources</p>
+    {visible.map((r, i) => {
+      if (!("url" in r)) return <ResourceFile key={`${r.id}:${i}`} file={r} stepId={stepId} />;
+      const source = linkedVideo(r.url);
+      if (!source) return <LinkList key={i} links={[r]} />;
+      videoNumber += 1;
+      const label = r.label.trim() || `Video ${videoNumber}`;
+      return <div key={`${i}:${source.src}`} className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <p className="min-w-0 break-words text-[13px] font-medium"><span className="eyebrow mr-1.5">Video {videoNumber}</span>{" "}{r.label.trim()}</p>
+          <a href={r.url} target="_blank" rel="noreferrer" aria-label={`Open ${label} in a new tab`} className="inline-flex items-center gap-1 text-[12px] text-cinnabar underline"><ExternalLink className="size-3" /> Open video</a>
+        </div>
+        <VideoPlayer source={source} title={label} lazy />
+      </div>;
+    })}
   </div>;
 }
 

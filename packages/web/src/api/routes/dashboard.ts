@@ -66,7 +66,7 @@ export const dashboard = {
     let labour: null | { cost: number; pct: number; byVenue: { venueId: number; cost: number; pct: number; target: number }[] } = null;
     if (showWages) {
       const byVenue = vs.map((v) => {
-        const cost = wkShifts.filter((x) => x.s.venueId === v.id).reduce((a, x) => a + shiftHours(x.s.start, x.s.end, x.s.breakMins) * x.rate, 0);
+        const cost = wkShifts.filter((x) => x.s.venueId === v.id).reduce((a, x) => a + shiftHours(x.s.start, x.s.end, x.s.breakMins) * (x.rate ?? 0), 0);
         const rev = sales?.byVenue.find((b) => b.venueId === v.id)?.week ?? 0;
         return { venueId: v.id, cost, pct: rev ? (cost / rev) * 100 : 0, target: v.labourTarget };
       });
